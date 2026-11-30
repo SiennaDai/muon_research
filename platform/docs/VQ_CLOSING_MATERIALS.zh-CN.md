@@ -9,10 +9,10 @@
 
 | 需求 | 状态 | 说明 |
 |---|---|---|
-| 1. C/C3 训练曲线（FP32/INT4/C/C3，两 seed，原始 CSV） | **部分** | FP32 s0、VQ/INT4 两 seed、C/C3 两 seed 可提供；**FP32 s1 的原始曲线缺失** |
+| 1. C/C3 训练曲线（FP32/INT4/C/C3，两 seed，原始 CSV） | **完整** | 四种方法 × 两 seed 的 4096 步曲线齐全 |
 | 2. 矩阵级预算分配（rank、位宽、bit 构成） | **完整** | 公式与逐矩阵数值本文件第 2 节 |
 | 3. 短程筛选 vs 长程验证 | **完整** | 第 3 节，含时间成本与排序一致性 |
-| 4. 全景结构数据（角色 × 类型 × 指标） | **部分** | Head 集中度、有效秩、角色余弦、Head 曲率/耦合已有；**G/M/D/W 角色的曲率与 MLP 曲率未采集** |
+| 4. 全景结构数据（角色 × 类型 × 指标） | **部分** | 有效秩、Head 集中度、Head 曲率/耦合、角色余弦已有；G/M/D/W 曲率与 MLP 曲率仍缺 |
 
 ---
 
@@ -34,7 +34,8 @@ y 轴 `nll`，validation 65536 token。
 
 | run | seed | 路径（`benchmark-experiments/` 下） | final NLL |
 |---|---:|---|---:|
-| FP32（reference_muon） | 0 | `reports/muon_4x_s0_results/muon-runs/reference_muon_4x_s0/` | 4.6844 |
+| FP32（`mini_fp32_reference_muon_fidelity_snapshots_4x_s0`） | 0 | `reports/muon_update_fidelity_formal_s0_s1_results/muon-fidelity-formal/fp32_muon_snapshot_s0/` | 4.6844 |
+| FP32（`mini_fp32_reference_muon_fidelity_snapshots_4x_s1`） | 1 | `reports/muon_update_fidelity_formal_s0_s1_results/muon-fidelity-formal/fp32_muon_snapshot_s1/` | 4.6808 |
 | 3.49 基线（VQ int3） | 0 | `reports/recursive_muon_structural_4096_s0_results/recursive-muon-runs-clean/recursive_vq_int3_4096_s0/` | 4.7584 |
 | 3.49 基线（VQ int3） | 1 | `reports/recursive_muon_structural_4096_s1_results/recursive-muon-s1-runs/recursive_vq_int3_4096_s1/` | 4.7869 |
 | INT4 blockwise | 0 | `reports/recursive_muon_structural_4096_s0_results/recursive-muon-runs-clean/recursive_int4_4096_s0/` | 4.7746 |
@@ -53,16 +54,15 @@ y 轴 `nll`，validation 65536 token。
 
 ### 1.4 缺口
 
-**FP32 seed 1 的 4096 步原始曲线在本地缺失。** 记录值为 4.6808，来源是早期的
-`mini_fp32_reference_muon_4x_s1` 运行；该 run 的报告目录没有保留，本地
-`reports/` 下只有 seed 0 的版本。若必须给出 FP32 两 seed 曲线，需要重新跑一次
-（4096 步，单卡约 51 分钟），或在旧的 Kaggle kernel 输出里找回该 run。
+无。FP32、3.49 基线、INT4、C、C3 各有 seed 0 / seed 1 两条 4096 步曲线，均为 33 个 eval 点。
+FP32 的两条来自 `muon_update_fidelity_formal_s0_s1_results`（recipe 名带 `fidelity_snapshots`），
+训练协议与其余 run 相同。
 
 ### 1.5 最终数值（两 seed）
 
 | run | bits | s0 | s1 | 均值 |
 |---|---:|---:|---:|---:|
-| FP32 | 32 | 4.6844 | 4.6808（记录值） | 4.6826 |
+| FP32 | 32 | 4.6844 | 4.6808 | 4.6826 |
 | 3.49 基线 | 3.4886 | 4.7584 | 4.7869 | 4.7727 |
 | INT4 | ≈4.25 | 4.7746 | 4.7947 | 4.7847 |
 | C | 3.2315 | 4.7756 | 4.7536 | 4.7646 |
@@ -152,35 +152,91 @@ C3：+0.0113 → +0.0477）。
 
 ## 4. 全景结构数据
 
-### 4.1 已有（按角色 / 类型 / 指标）
+### 4.1 有效秩（stable rank）
 
-| 指标 | 角色 | 类型 | 位置 |
-|---|---|---|---|
-| Head 能量集中度（share、max_share） | G / M / D / U / W_before | Q/K/V/O/gate/up/down | `results/structural_emergence_analysis/{01_seed0,02_seed1}/row_column/`、`attention/` |
-| 有效秩 / stable rank / 谱带 | G / M / D / U / W | 同上 | `.../spectra/`、`overview/` |
-| 角色间余弦（D vs U 等） | G/M/D/U/W 两两 | 按类型与层 | `.../role_dynamics/` |
-| 事件与时间线（head 份额、层间相关） | M / D / U | 按类型 | `.../events/`、`03_cross_seed/` |
-| Head 曲率 `q_h`、`κ_h`、跨 Head 耦合 `ρ_hk` | U（ΔW 方向） | Q/K/V/O 的 Head | `results/stage5/B/` |
-| 角色动力学、Taylor vs 实际 loss | D / U / M | 按类型 | `results/stage5/C/` |
-| 跨 seed 综合 | 全部 | 全部 | `results/stage5/D/`、`03_cross_seed/` |
-| 报告 PDF | — | — | `results/structural_emergence_analysis/05_reports/*.pdf` |
+`stable rank = ‖X‖_F² / σ_max²`，2 seed × 3 update（1024/4096/8192）× 6 层的中位数。
+角色：`G`、`M_t`、`D`、`U`、`W_before`。
 
-### 4.2 未采集
+| 角色 | Q | K | V | O | W1 | W2 | DWN |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| G | 2.0 | 1.6 | 1.5 | 1.5 | 3.6 | 3.7 | 3.4 |
+| M_t | 1.7 | 1.9 | 1.9 | 1.9 | 4.2 | 4.7 | 5.9 |
+| D | 1.7 | 1.8 | 1.8 | 1.8 | 4.0 | 4.5 | 4.9 |
+| U | 34.7 | 31.1 | 169.1 | 179.9 | 236.9 | 236.6 | 234.0 |
+| W_before | 39.1 | 40.7 | 66.4 | 44.0 | 128.1 | 132.3 | 93.4 |
 
-- **曲率**：只有 U/ΔW 方向、且只覆盖 Q/K/V/O 的 Head；G、M、D、W 四个角色的曲率没有采集，
-  MLP 的曲率也没有采集。
-- **角色间耦合矩阵**：现有耦合是 Head 间（Module B）与 QK-VO 交互（C-2/D-2），
-  G/M/D/U/W 之间的完整耦合矩阵没有。
-- **按类型的有效秩时间序列**：结构分析里有效秩按角色与类型统计，逐 update 的完整表仍需
-  从 `spectra/` 的原始数据整理。
+读法：动量与梯度（G/M/D）在 attention 上的有效秩接近 2，MLP 上为 4–6；
+经过 NS 后（U）有效秩升到 31–237；初始化（W_before）在 39–132 之间。
 
-### 4.3 数据规模
+### 4.2 Head 能量集中度
 
-- 结构分析覆盖 seed0/1，update 1–8192（非均匀采样，1–128 与 132–8192 两段精确绘制，无插值）；
-- Stage 5 的 Hessian 覆盖 seed0/1、节点 32/128/512/768/784/1024/1312/1536，
-  seed0 层 0/2/3、seed1 层 0/3/4，代表 Head（`‖ΔW_h‖` 最大的 Head）做 Lanczos。
+每个矩阵内 6 个 Head 的能量份额最大值（中位数）。Q/K/V 按行分块，O 按列分块；
+MLP 没有 Head 结构。
 
----
+| 角色 | Q | K | V | O |
+|---|---:|---:|---:|---:|
+| G | 0.559 | 0.623 | 0.376 | 0.260 |
+| M_t | 0.602 | 0.689 | 0.358 | 0.271 |
+| D | 0.591 | 0.688 | 0.374 | 0.263 |
+| U | 0.481 | 0.573 | 0.212 | 0.194 |
+| W_before | 0.213 | 0.223 | 0.228 | 0.283 |
+
+读法：K 的集中度最高（0.69），Q 次之（0.60），V/O 在 0.26–0.38；
+NS 之后集中度下降（U 比 D 低 0.11–0.19）；初始化接近均匀（0.21–0.28）。
+
+### 4.3 Head 曲率
+
+`κ_h = q_h / ‖ΔW_h‖²`，`q_h = ΔW_hᵀ H ΔW_h`，方向为 `ΔW_h`（即 U 的分量）。
+数据来自 Stage 5 Module B（`results/stage5/B/analysis/summary/kappa_summary.csv`），
+覆盖 Q/K/V/O 的 Head；节点 32–1536。
+
+| 类型 | κ_h 中位数（probe loss） | n |
+|---|---:|---:|
+| Q | 0.00000 | 48 |
+| K | 0.00000 | 48 |
+| V | 0.0041 | 32 |
+| O | 0.0293 | 32 |
+
+train loss 下的对应值：Q 1e-5、K 1e-5、V 0.00434、O 0.02769。
+跨 seed 的 κ 排名 Spearman 相关：Q 0.057、K 0.229、V 0.229、O 0.143。
+
+### 4.4 Head 间耦合
+
+`ρ_hk = q_hk / sqrt(|q_h q_k|)`，probe loss，节点 32–1536，中位数
+（`results/stage5/B/analysis/summary/cross_summary.csv`）：
+
+| 组合 | ρ 中位数 | n |
+|---|---:|---:|
+| Q-Q | 0.047 | 48 |
+| K-K | 0.058 | 48 |
+| V-V | 0.364 | 32 |
+| O-O | 0.352 | 32 |
+| Q-K | 0.037 | 48 |
+| Q-V | 0.017 | 32 |
+| Q-O | 0.019 | 32 |
+| K-V | 0.052 | 32 |
+| K-O | 0.046 | 32 |
+| V-O | 0.371 | 32 |
+
+读法：V 与 O 的 Head 间强耦合（0.35–0.37），Q/K 内部与跨类型都弱（<0.06）。
+
+### 4.5 其他已有材料
+
+| 指标 | 角色 | 位置 |
+|---|---|---|
+| 谱带能量份额与角色余弦 | G / M / D / U / W | `results/structural_emergence_analysis/{01_seed0,02_seed1}/` |
+| 角色间余弦（D vs U 等） | 全部角色两两 | `.../role_dynamics/` |
+| 事件与时间线 | M / D / U | `.../events/`、`03_cross_seed/` |
+| 角色动力学与 Taylor 损失 | D / U / M | `results/stage5/C/` |
+| 跨 seed 综合 | 全部 | `results/stage5/D/`、`03_cross_seed/` |
+| PDF 报告 | — | `results/structural_emergence_analysis/05_reports/*.pdf` |
+
+### 4.6 未采集
+
+- 曲率只覆盖 U/ΔW 方向、Q/K/V/O 的 Head；G、M、D、W 四个角色与 MLP 的曲率没有数据。
+- 角色间耦合矩阵：现有的是 Head 间与 QK-VO 交互，G/M/D/U/W 之间的完整耦合没有数据。
+- 逐 update 的有效秩时间序列：本节的表是 2 seed × 3 update × 6 层的中位数；
+  逐节点表可由脚本 `analysis/structural_emergence/se_role_type_metrics.py` 重新生成。
 
 ## 5. 交付方式
 
