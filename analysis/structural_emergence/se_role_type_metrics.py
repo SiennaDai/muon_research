@@ -36,6 +36,16 @@ def stable_rank(x: torch.Tensor) -> float:
     return float(s.pow(2).sum() / s[0].pow(2))
 
 
+def max_head_share(x: torch.Tensor, axis: str) -> float:
+    n = x.shape[0] // 64 if axis == "row" else x.shape[1] // 64
+    if axis == "row":
+        energy = [float((x[i * 64:(i + 1) * 64] ** 2).sum()) for i in range(n)]
+    else:
+        energy = [float((x[:, i * 64:(i + 1) * 64] ** 2).sum()) for i in range(n)]
+    total = sum(energy)
+    return max(energy) / total if total else 0.0
+
+
 def band_shares(x: torch.Tensor):
     s = torch.linalg.svdvals(x.float()).pow(2)
     n = s.numel()
@@ -66,7 +76,7 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    sr_rows, band, cosine = [], defaultdict(list), defaultdict(list)
+    sr_rows, hs_rows, band, cosine = [], [], defaultdict(list), defaultdict(list)
     for seed in args.seeds:
         for update in NODES:
             snap = Path(args.root) / seed / "snapshots" / f"update_{update:06d}"
@@ -81,6 +91,11 @@ def main() -> None:
                         sr_rows.append({"seed": seed, "update": update, "layer": layer,
                                         "role": role, "type": typ,
                                         "stable_rank": round(stable_rank(x), 4)})
+                        if typ in ("Q", "K", "V", "O"):
+                            hs_rows.append({"seed": seed, "update": update, "layer": layer,
+                                            "role": role, "type": typ,
+                                            "head_max_share": round(max_head_share(
+                                                x, "col" if typ == "O" else "row"), 4)})
                         if update in BAND_NODES:
                             band[(seed, role, typ)].append(band_shares(x))
                 if update in BAND_NODES:
@@ -97,6 +112,11 @@ def main() -> None:
         writer = csv.DictWriter(fh, fieldnames=list(sr_rows[0]))
         writer.writeheader()
         writer.writerows(sr_rows)
+
+    with (out / "head_max_share.csv").open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(hs_rows[0]))
+        writer.writeheader()
+        writer.writerows(hs_rows)
 
     with (out / "spectral_band_shares.csv").open("w", newline="") as fh:
         fh.write("seed,role,type,top,middle,tail\n")
