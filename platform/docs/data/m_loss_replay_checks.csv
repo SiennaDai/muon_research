@@ -1,0 +1,17 @@
+seed,node,parameter,g_rel_error
+seed0,784,transformer.h.0.attn.c_attn.weight,4.025265241125453e-07
+seed0,784,transformer.h.0.attn.c_proj.weight,3.922031339698151e-07
+seed0,784,transformer.h.3.attn.c_attn.weight,3.862185167236021e-07
+seed0,784,transformer.h.3.attn.c_proj.weight,3.6735718822455965e-07
+seed0,1312,transformer.h.0.attn.c_attn.weight,2.8967798471057904e-07
+seed0,1312,transformer.h.0.attn.c_proj.weight,2.8188671308271296e-07
+seed0,1312,transformer.h.3.attn.c_attn.weight,2.956506932605407e-07
+seed0,1312,transformer.h.3.attn.c_proj.weight,2.9212850449766847e-07
+seed1,784,transformer.h.0.attn.c_attn.weight,5.149053663444647e-07
+seed1,784,transformer.h.0.attn.c_proj.weight,4.920473770653189e-07
+seed1,784,transformer.h.3.attn.c_attn.weight,5.042780344410858e-07
+seed1,784,transformer.h.3.attn.c_proj.weight,4.824089501198614e-07
+seed1,1312,transformer.h.0.attn.c_attn.weight,3.374393031663203e-07
+seed1,1312,transformer.h.0.attn.c_proj.weight,3.333241238578921e-07
+seed1,1312,transformer.h.3.attn.c_attn.weight,3.513403612487309e-07
+seed1,1312,transformer.h.3.attn.c_proj.weight,3.364955318829743e-07
