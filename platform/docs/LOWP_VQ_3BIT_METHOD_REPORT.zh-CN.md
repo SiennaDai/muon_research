@@ -74,7 +74,7 @@ Muon 的持久状态是 30 个 2D 矩阵的动量，共 10,616,832 个标量，F
 
 - Q/K 高度低秩（top-2 约 0.72 能量）；
 - V/O 谱更平（top-8 约 0.76–0.78）；
-- MLP 占参数 67%，对误差最不敏感。
+- MLP 占参数 67%；在 M 空间里 down 的单位误差成本最高，MLP 的 rank 2 由 rel_U 前沿决定（§5.7、§7.7）。
 
 本项目的目标：在 3 bit/scalar 附近，按矩阵分配 rank 与位宽，保持 4096 步训练质量，
 并降低编码器的计算开销。路径是先回答“误差如何进入 NS 与 loss”，再据此设计编码器。
@@ -306,9 +306,53 @@ D 的 8-bit 已接近无损；4-bit 明显退化。
 ### 5.6 结论
 
 1. loss 敏感度排序：D ≫ M_prev > G > U；W 必须 FP32。
-2. VO 的单位误差比 QK 贵 1.7 倍。
+2. VO 的单位误差比 QK 贵 1.7 倍（D 空间）。
 3. U 空间的 Tail 误差不进 loss；Top 误差的杠杆最高。
 4. 结合第 4 节：NS 把误差推向 Tail，而 Tail 对 loss 影响最小。这是这套编码器最重要的结构约束。
+5. M 空间的补充实验（§5.7）给出编码器实际扰动的响应：O 最高，V 与 down 次之；按单位 U 误差计，down 的成本最高。
+
+### 5.7 M 空间的逐类型响应
+
+编码器压缩的是 M，所以补充一组直接扰动 M 的实验：
+
+```
+M_hat = M + E,        ‖E_group‖ = α·‖M_group‖
+D_hat = G + μ·M_hat,  U_hat = NS(D_hat)
+delta = (W_after − W_before) − lr·(U_hat − U_ref)
+rel_gap = |L(M_hat) − L_ref| / |L_ref − L_base|
+```
+
+设置：2 seed × 节点 784/1312 × 层 0/3 × α ∈ {0.03, 0.07} × 3 noise seeds，
+validation windows 0–7，共 384 行。MLP 的 G/M/U 由 checkpoint 的动量与该节点的
+exact update micro-batches 重放得到；重放的 QKV/O 梯度与已存 role 的最大相对误差 5.1e-7。
+
+α=0.07，每类 24 个实例：
+
+| 类型 | mean rel_gap | median rel_U | 单位 U 误差成本 |
+|---|---:|---:|---:|
+| Q | 0.0006 | 0.214 | 0.003 |
+| K | 0.0007 | 0.224 | 0.003 |
+| V | 0.0084 | 0.573 | 0.015 |
+| O | 0.0143 | 0.639 | 0.022 |
+| gate | 0.0025 | 0.170 | 0.015 |
+| up | 0.0018 | 0.175 | 0.010 |
+| down | 0.0058 | 0.156 | 0.037 |
+
+单位 U 误差成本 = mean rel_gap / median rel_U。α=0.03 时 O > V > down > gate > up > K > Q；
+与 α=0.07 的差别只有 Q/K 互换，两者都处在分辨率下限。
+
+三点观察：
+
+1. 原始响应 O 最高，V 与 down 次之，gate/up/Q/K 最低。Q/K/up 的多数实例
+   rel_gap 精确为 0：扰动引起的 loss 变化低于 FP32 分辨率，读数落在地板上。
+2. 按单位 U 误差计，down 的成本最高（0.037），O 次之（0.022），V/gate 0.015，
+   up 0.010，Q/K 0.003。down 是单位误差成本最高的矩阵。
+3. MLP 采用 rank 2 的依据是 rel_U 前沿（§7.7）：rank 2 时 down 的 rel_U 已经是 0.345，
+   低于 V rank 8 的 0.69；rank 2→8 只把 down 的 rel_U 降到 0.298。
+
+这组响应是单步局部量，用来给每个矩阵一个单位误差成本；训练 NLL 的排序由 512 步筛选确定（§11）。
+
+图 2：`defense_package/figures/fig_m_loss_response.png`。
 
 ---
 
@@ -373,7 +417,7 @@ top-8 左奇异子空间与 Head 能量份额的相关系数：
 | 固定低秩基失效 | 每步 SVD（randomized，q=2） |
 | Head 结构与低秩方向高度对齐 | 用矩阵级 SVD 分配 rank |
 | VO 单位误差的 loss 成本为 QK 的 1.7 倍 | V/O 的 rank 高于 Q/K |
-| MLP 占参数 67%，敏感度最低 | MLP rank 2 |
+| down 的单位 U 误差成本最高；MLP 在 rank 2 的 rel_U 已低（gate 0.310 / up 0.316 / down 0.345） | MLP rank 2 |
 | U 的 Tail 误差不进 loss | rank 保留 Top，残差量化把误差留在 Tail |
 | W 必须 FP32 | 只压缩优化器状态 |
 
@@ -437,7 +481,6 @@ bits = 16·(r·(m + n + 1))          # 低秩因子，BF16
 | p98 由排序插值改为 kthvalue | 全参数集 184.5 → 119.7 ms/update；保真度差 0.1% |
 | split codec | Q/K/V 三段各一个 codec，按参数名 fnmatch 匹配 |
 
-
 ### 7.7 rank 预算的决策依据
 
 三个依据分工：
@@ -457,12 +500,32 @@ bits = 16·(r·(m + n + 1))          # 低秩因子，BF16
 
 3. **结构统计解释拐点位置。** Q/K 的 top-2 能量 0.72、M_t stable rank ≈1.8、Head 最大份额
    0.60–0.69；V/O 谱更平（top-2 0.62/0.58）、Tail 放大 4.2–4.7、VO 单位误差的 loss 成本
-   为 QK 的 1.7 倍；MLP stable rank 4–6、loss 敏感度最低。
+   为 QK 的 1.7 倍；M 空间的单位 U 误差成本为 down 0.037 > O 0.022 > V/gate 0.015 >
+   up 0.010 > Q/K 0.003（§5.7）。MLP 取 rank 2 的依据是 rel_U：rank 2 时 gate/up/down 的
+   rel_U 为 0.310/0.316/0.345，提到 rank 8 只降到 0.279/0.285/0.298，每 bit 收益 0.092，
+   低于 V 的 0.441 与 O 的 0.154。
 
 决策顺序：预算档位 → 结构先验（哪些矩阵可以截断）→ rel_U 拐点（确定具体 rank）→
 全模型比特核对（3.2315 / 2.7313）。rel_U 是单步存储保真度；4096 步没有
 “只改 rank、固定其他”的单独消融，rank 的最终确认来自 C / C3 的整体 4096 结果
 与 C2 / C2′ 的比特归因实验。
+
+分配结果可以概括为：V/O 保持 3.49 基线的 rank 8；Q/K 和 MLP 降到 rank 2。Q/K 的依据是
+低秩结构（top-2 0.72）与 loss 响应最低；V/O 的依据是谱更平、单位误差成本高、以及
+4096 整体结果；MLP 的依据是 rank 2 时 rel_U 已低、继续加 rank 的每 bit 收益最低。
+M 空间的 loss 数据显示 down 是 MLP 里最敏感的矩阵，但它在该 rank 的 rel_U 最低，
+rank 2 下的误差量级仍然小。
+
+图 1（`defense_package/figures/fig_m_rank_evolution.png`）给出 M_t stable rank 随训练的变化：
+Q 从 3.6、K 从 6.0 降到 2 附近，V/O 在 1.1–2.8 之间（2^9 附近最高），
+gate/up/down 在 2^9 之后升到 4–7。stable rank
+描述 M 的谱宽，codec rank 描述残余在码本下的可压缩性。V 的 stable rank 约 2.7，rank 8 的
+rel_U 为 0.69；down 的 stable rank 4–7，rank 2 的 rel_U 只有 0.345。
+
+图 2（`defense_package/figures/fig_m_loss_response.png`）给出 M 扰动的 loss 响应：
+O > V ≈ down > gate > up ≈ Q/K。把 down 从 rank 2 提到 8，rel_U 从 0.345 降到 0.298，
+全模型代价 +0.077 bit，按单位误差成本一阶估计的 loss 改善约 0.002 rel_gap。这个候选
+没有进入训练筛选，rank 2 保持；它是 rank 预算中方向明确、量级接近噪声地板的未执行项。
 
 ---
 
@@ -666,8 +729,9 @@ Q/K 的 rank-2 截断只保留约 72% 能量，残差大且谱平；额外索引
 | Q2 尺度变体 | `analysis/lowp_first_batch/q2_scale_variants.py` |
 | Q3 谱带 | `analysis/lowp_first_batch/q3_spectral_bands.py` |
 | Q4 类型 × 谱带 | `analysis/lowp_first_batch/q4_type_band.py` |
-| 单步 loss | `analysis/lowp_first_batch/stage2_loss.py` |
+| 单步 loss | `analysis/lowp_first_batch/stage2_loss.py`；M 空间：`stage2_m_loss.py` |
 | 结构观测 | `analysis/lowp_first_batch/kq_lowrank.py`、`kq_fixed_basis.py` |
+| 两张机制图 | `analysis/lowp_first_batch/plot_m_rank.py`、`plot_m_loss.py` |
 
 ### 13.3 运行方式
 
@@ -691,6 +755,8 @@ Q/K 的 rank-2 截断只保留约 72% 能量，残差大且谱平；额外索引
 |---|---|
 | Q1–Q4 指标 | `results/lowp_first_batch/q{1,2,3,4}_*` |
 | 单步 loss | `results/stage2_loss` |
+| M 空间 loss 响应（384 行） | `platform/docs/data/m_loss.csv`；`defense_package/figures/fig_m_loss_response.png` |
+| M_t stable rank（图 1） | `platform/docs/data/stable_rank_by_update.csv`；`defense_package/figures/fig_m_rank_evolution.png` |
 | 离线筛选与机制分析 | `analysis/lowp_first_batch/VQ_ADVANCED_NOTES.md` |
 | 训练 run 的 summary/metrics | Kaggle kernel 输出 `runs/<run_id>/`（各 runbook 给出下载命令） |
 
@@ -713,3 +779,7 @@ Q/K 的 rank-2 截断只保留约 72% 能量，残差大且谱平；额外索引
 | 比特价值 @512 | 0.015 NLL/bit |
 | 比特价值 @4096 | 0.06 NLL/bit |
 | 512→4096 差距放大 | 4–10× |
+| 单位 U 误差成本，down（M 空间） | 0.037 |
+| 单位 U 误差成本，V（M 空间） | 0.015 |
+| MLP rank 2 的 rel_U（gate/up/down） | 0.310 / 0.316 / 0.345 |
+| MLP rank 8 的 rel_U（gate/up/down） | 0.279 / 0.285 / 0.298 |
