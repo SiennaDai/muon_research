@@ -24,7 +24,7 @@
 | 项目 | 固定值 |
 |---|---|
 | 代码仓库 | `https://github.com/SiennaDai/muon_research` |
-| 代码 commit | **`e918d46`** |
+| 代码 commit | **`bf81cc5`** |
 | 脚本 | `analysis/lowp_first_batch/stage2_m_loss.py` |
 | Checkpoint 数据集 | `siennadai/fp32-muon-ckpt-1536`（根目录 `structural_concentration_ckpt`） |
 | 数据 | `siennadai/lowp-benchmark-slimpajama-8x-v1`（目录 `slimpajama_8x`，fingerprint `ba3ac44…`） |
@@ -46,7 +46,7 @@
 import os, subprocess
 
 REPOSITORY = "https://github.com/SiennaDai/muon_research.git"
-GIT_REF = "e918d46"
+GIT_REF = "bf81cc5"
 CHECKOUT = "/kaggle/working/muon_research"
 
 if not os.path.isdir(os.path.join(CHECKOUT, ".git")):
