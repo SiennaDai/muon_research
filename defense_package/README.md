@@ -5,10 +5,11 @@
 ```
 defense_package/
 ├── data/                 # 原始 CSV
-├── figures/              # 新绘制的 7 张图（PNG）+ 生成脚本
+├── figures/              # 新绘制的 8 张图（PNG）+ 生成脚本
 │   ├── fig1..fig5.png
 │   ├── fig_m_rank_evolution.png
 │   ├── fig_m_loss_response.png
+│   ├── fig_m2_range.png
 │   ├── original/         # 复制的原始 PNG（保留原文件名）
 │   └── ../scripts/make_figures.py
 ├── README.md
@@ -20,11 +21,12 @@ defense_package/
 cd defense_package && python scripts/make_figures.py
 ```
 
-最后两张机制图由仓库根目录的脚本生成：
+最后三张机制图由仓库根目录的脚本生成：
 
 ```bash
 python analysis/lowp_first_batch/plot_m_rank.py
 python analysis/lowp_first_batch/plot_m_loss.py
+python analysis/lowp_first_batch/plot_m2_range.py
 ```
 
 ---
@@ -40,6 +42,7 @@ python analysis/lowp_first_batch/plot_m_loss.py
 | `figures/fig5_512_vs_4096.png` | 左：512 步全候选；右：4096 步（圆=2 seed，方=1 seed）；虚线为 FP32 参考 | `data/length_512_4096.csv` | 512 步：8 个候选；4096 步：VQ-3.49/C/C3 两个 seed，EF/4D 仅 seed0，C2/C2′/C1 未跑 4096 |
 | `figures/fig_m_rank_evolution.png` | M_t 的 Q/K/V/O/gate/up/down stable rank 随 update 变化；每个类型一条线，2 seed 均值 | `data/stable_rank_by_update.csv` | 18 个检查点 × 6 层；每点先取层中位数，再取 2 seed 均值 |
 | `figures/fig_m_loss_response.png` | M 空间逐类型 loss 响应：α=0.07，柱为 24 个实例的均值，点为各实例 | `data/m_loss.csv` | 2 seed × 节点 784/1312 × 层 0/3 × 3 noise = 24 实例/类型 |
+| `figures/fig_m2_range.png` | 左：A/B/C/D/E 五变体的 K=5 更新余弦；右：Top-k 与随机子空间的残差/矩阵 p98 尺度比 | `data/m2_range_summary.csv`、`data/m2_range.csv` | 2 seed × update 1024/4096/8192 × 6 层 × 7 类 = 252 个矩阵实例 |
 
 ### 指标定义
 
@@ -69,6 +72,8 @@ python analysis/lowp_first_batch/plot_m_loss.py
 | `data/role_pair_cosine.csv` | `role_a,role_b,type,median_cosine` | 10 个角色对 × 7 类型，2 seed × 3 检查点 × 6 层的中位数 |
 | `data/rank_ablation.csv` | `family,config,qk_rank,v_or_self_rank,index_bits,bits_per_scalar,rel_u,eval_scope` | 离线单步消融 |
 | `data/m_loss.csv` | `seed,node,layer,group,alpha,noise,rel_gap,rel_M,rel_U,cos_U,L_base,L_ref,L_q` | 2 seed × 2 节点 × 2 层 × 8 组 × 2 α × 3 noise（384 行） |
+| `data/m2_range.csv` | `seed,update,layer,matrix,rank,variant,rel_M,rel_U,cos_U,scale_ratio,zero_rate` | 2 seed × 3 update × 6 层 × 7 类 × 5 变体（1260 行） |
+| `data/m2_range_summary.csv` | `matrix,variant,n,rel_M,rel_U,cos_U,scale_ratio,zero_rate` | 按类型/变体的中位数（35 行） |
 | `data/length_512_4096.csv` | `method,bits_per_scalar,nll_512,nll_4096_s0,nll_4096_s1,nll_4096_mean,n_4096_seeds,time_4096_min` | 图 5 的底层数据 |
 
 ---
@@ -98,6 +103,7 @@ python analysis/lowp_first_batch/plot_m_loss.py
 6. **图 4 的纵轴**为 4.6–5.6 的放大视图；update 128 之前的值高于该范围。
 7. **两张机制图**：`fig_m_rank_evolution.png` 的 stable rank 描述 M 的谱宽，codec rank 描述残余在码本下的可压缩性，两者不互为替代；`fig_m_loss_response.png` 是 M 空间单步局部响应，用于给每个矩阵一个单位误差成本，训练 NLL 的排序由 512 步筛选确定。
 8. **down 的 rank 8 候选**：一阶估计的 loss 改善约 0.002 rel_gap，代价 +0.077 bit；没有进入训练筛选，rank 2 保持。该候选是 rank 预算中唯一一个已量化但未执行的项。
+9. **Top-k 分离的机制**：`fig_m2_range.png` 是最终 codec 上的离线诊断（252 个矩阵实例）。C 变体（量化后修正）与直接量化相同，否定"保护 Top-k 本身"；B 变体（共享完整矩阵尺度）的收益下降与残差范围收缩幅度同向，支持"保护残差主体/范围竞争"；D 变体（随机子空间）的尺度比 0.998–1.000，增益约 0。诊断不训练、不写回状态。
 
 ## 五、关键数值
 
