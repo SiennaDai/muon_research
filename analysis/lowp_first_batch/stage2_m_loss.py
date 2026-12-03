@@ -10,7 +10,11 @@ experiment perturbs M (not D) with an absolute-matched error:
     rel_gap = |L(M_hat) - L_ref| / |L_ref - L_base|
 
 Groups: Q, K, V, O, W1, W2, DWN, MLP (the three MLP matrices together).
-Reuses the Stage 2 node loader, model, data and probe windows.
+
+The Stage 4 node checkpoints store roles for QKV/O only; the MLP roles are
+reconstructed by replaying the node's exact update micro-batches from the
+pre-update model and the persisted Muon momentum (the same replay used by
+Stage 5 Module B, validated there against the stored QKV/O roles).
 
 Usage (Kaggle GPU):
     python -u analysis/lowp_first_batch/stage2_m_loss.py \
@@ -24,16 +28,20 @@ import argparse
 import csv
 import json
 import math
+import sys
 from pathlib import Path
 
 import torch
 
-import stage2_loss as S  # noqa: E402  (same directory)
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "analysis" / "structural_emergence"))
+
+import stage2_loss as S  # noqa: E402  (same directory; also sets platform/src)
+from se_stage5_hessian import HessianEngine, reconstruct_update  # noqa: E402
 from config.recipe import load_recipe  # noqa: E402
 from data.frozen_tokens import FrozenWindows, load_manifest  # noqa: E402
 from train_platform import build_model, learning_rate  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
 PARAMS = {
     "QKV": "transformer.h.{layer}.attn.c_attn.weight",
     "O": "transformer.h.{layer}.attn.c_proj.weight",
@@ -43,6 +51,38 @@ PARAMS = {
 }
 Q_ROWS, K_ROWS, V_ROWS = slice(0, 384), slice(384, 768), slice(768, 1152)
 GROUPS = ("Q", "K", "V", "O", "W1", "W2", "DWN", "MLP")
+
+
+def set_train_backend() -> None:
+    """Replay G with the same attention backend used for training."""
+    torch.backends.cuda.enable_flash_sdp(True)
+    torch.backends.cuda.enable_mem_efficient_sdp(True)
+    torch.backends.cuda.enable_math_sdp(True)
+
+
+def replay_roles(engine, checkpoint, cfg, sidecar, train, device, node):
+    """Reconstruct G, M_t, U and dW for every Muon matrix at this node."""
+    def batch(ids, split):
+        pairs = [train.window(i) for i in ids]
+        return (torch.stack([p[0] for p in pairs]).to(device),
+                torch.stack([p[1] for p in pairs]).to(device))
+
+    dw, g_opt, _, _ = reconstruct_update(
+        engine, checkpoint, cfg, sidecar["micro_batch_window_ids"], batch, node)
+    mu = float(cfg["optimizer"].get("muon_momentum", 0.95))
+    nesterov = bool(cfg["optimizer"].get("muon_nesterov", True))
+    momentum = checkpoint.get("muon_momentum", {})
+    state = {}
+    with torch.no_grad():
+        for name in engine.muon_names:
+            g = g_opt[name]
+            prev = momentum.get(name)
+            prev = prev.to(g.device) if prev is not None else torch.zeros_like(g)
+            m_t = mu * prev.to(g.dtype) + g
+            direction = g + mu * m_t if nesterov else m_t
+            state[name] = {"G": g.float(), "M": m_t.float(),
+                           "U": S.ns(direction), "dW": dw[name].float()}
+    return state
 
 
 def eval_delta(model, x, y, layer, deltas):
@@ -90,11 +130,17 @@ def main() -> None:
     device = torch.device("cuda:0")
     S.set_math()
     rows = []
+    replay_checks = []
     for seed in seeds:
         cfg = load_recipe(ROOT / f"platform/recipes/structural_emergence_30m_fp32_muon_s{seed[-1]}.json")
         manifest = load_manifest(Path(args.data_root) / "manifest.json")
+        train = FrozenWindows(manifest, "train", 256)
         val = FrozenWindows(manifest, "validation", 256)
         model = build_model(cfg, device)
+        engine = HessianEngine(model, device)
+        engine.muon_names = tuple(name for name, p in model.named_parameters()
+                                  if p.ndim == 2 and name.startswith("transformer.h."))
+        assert len(engine.muon_names) == 30, len(engine.muon_names)
         lr_peak = float(cfg["optimizer"]["lr"])
         mu = float(cfg["optimizer"]["muon_momentum"])
         total = int(cfg["derived"]["schedule_total_updates"])
@@ -105,6 +151,32 @@ def main() -> None:
         for node in nodes:
             ckpt, get = S.load_node(Path(args.ckpt_root), seed, node)
             model.load_state_dict(ckpt["model"], strict=True)
+            sidecar = json.loads(
+                (Path(args.ckpt_root) / seed / "node_checkpoints"
+                 / f"pre_u{node:06d}.json").read_text())
+
+            # Recompute G/M/U (including MLP) under the training backend.
+            model.train()
+            set_train_backend()
+            state = replay_roles(engine, ckpt, cfg, sidecar, train, device, node)
+
+            # Validate the replayed QKV/O gradient against the stored role.
+            for layer in layers:
+                for kind in ("QKV", "O"):
+                    name = PARAMS[kind].format(layer=layer)
+                    try:
+                        stored = get(name, "G").to(device)
+                    except KeyError:
+                        continue
+                    err = float((state[name]["G"] - stored).norm() / stored.norm())
+                    replay_checks.append({"seed": seed, "node": node,
+                                          "parameter": name, "g_rel_error": err})
+                    if err > 1e-3:
+                        raise SystemExit(
+                            f"replay G mismatch {name}: {err:.3e}")
+
+            # Evaluation uses math SDPA for all losses (reference and probe).
+            S.set_math()
             model.eval()
             pairs = [val.window(i) for i in range(args.probe_windows)]
             x = torch.stack([p[0] for p in pairs]).to(device)
@@ -114,15 +186,10 @@ def main() -> None:
             lr = learning_rate(node, total, lr_peak, warmup, ratio, schedule)
 
             for layer in layers:
-                roles = {}
-                for kind, pattern in PARAMS.items():
-                    name = pattern.format(layer=layer)
-                    roles[kind] = {r: get(name, r) for r in
-                                   ("W_before", "W_after", "G", "M_t_candidate", "U")}
-                u_ref = {k: S.ns(roles[k]["G"] + mu * roles[k]["M_t_candidate"])
-                         for k in PARAMS}
-                delta_ref = {k: roles[k]["W_after"] - roles[k]["W_before"]
-                             for k in PARAMS}
+                names = {kind: PARAMS[kind].format(layer=layer) for kind in PARAMS}
+                roles = {kind: state[names[kind]] for kind in PARAMS}
+                u_ref = {k: roles[k]["U"] for k in PARAMS}
+                delta_ref = {k: roles[k]["dW"] for k in PARAMS}
                 l_ref = eval_delta(model, x, y, layer, delta_ref)
                 d_l_ref = l_ref - l_base
 
@@ -140,15 +207,15 @@ def main() -> None:
                 for group in GROUPS:
                     blocks = blocks_for(group)
                     target = math.sqrt(sum(
-                        float(roles[kind]["M_t_candidate"][sl].norm() ** 2
-                              if sl is not None else roles[kind]["M_t_candidate"].norm() ** 2)
+                        float(roles[kind]["M"][sl].norm() ** 2
+                              if sl is not None else roles[kind]["M"].norm() ** 2)
                         for kind, sl in blocks))
                     for alpha in alphas:
                         for noise in range(args.noise_seeds):
                             gen = torch.Generator(device="cpu")
                             gen.manual_seed(4000 * (noise + 1) + layer + 17 * GROUPS.index(group))
                             per_block = alpha * target / math.sqrt(len(blocks))
-                            m_hat = {k: roles[k]["M_t_candidate"].clone() for k in PARAMS}
+                            m_hat = {k: roles[k]["M"].clone() for k in PARAMS}
                             for kind, sl in blocks:
                                 base = m_hat[kind]
                                 block = base[sl] if sl is not None else base
@@ -179,17 +246,25 @@ def main() -> None:
                                          "rel_U": rel_u, "cos_U": cos_u,
                                          "L_base": l_base, "L_ref": l_ref, "L_q": l_q})
                 print(f"[m-loss] {seed} node {node} layer {layer} done", flush=True)
-            del ckpt, get
+            del ckpt, get, state
 
     path = out / "m_loss.csv"
     with path.open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+    if replay_checks:
+        with (out / "replay_checks.csv").open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=["seed", "node", "parameter",
+                                                    "g_rel_error"])
+            writer.writeheader()
+            writer.writerows(replay_checks)
     (out / "summary.json").write_text(json.dumps(
         {"rows": len(rows), "groups": GROUPS, "alphas": list(alphas),
          "noise_seeds": args.noise_seeds, "seeds": list(seeds),
-         "nodes": list(nodes), "layers": list(layers)}, indent=2))
+         "nodes": list(nodes), "layers": list(layers),
+         "max_replay_g_rel_error": max((c["g_rel_error"] for c in replay_checks),
+                                       default=None)}, indent=2))
     print("wrote", path)
 
 
