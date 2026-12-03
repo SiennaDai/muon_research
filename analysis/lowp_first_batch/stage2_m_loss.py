@@ -220,7 +220,7 @@ def main() -> None:
                                 base = m_hat[kind]
                                 block = base[sl] if sl is not None else base
                                 e = torch.randn(block.shape, generator=gen,
-                                                device=block.device, dtype=block.dtype)
+                                                dtype=torch.float32).to(block.device)
                                 en = float(e.norm())
                                 if en > 0:
                                     delta_e = e * (per_block / en)
