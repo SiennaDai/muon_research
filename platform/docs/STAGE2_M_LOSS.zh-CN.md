@@ -46,7 +46,7 @@
 import os, subprocess
 
 REPOSITORY = "https://github.com/SiennaDai/muon_research.git"
-GIT_REF = "60c9bbd"
+GIT_REF = "e918d46"
 CHECKOUT = "/kaggle/working/muon_research"
 
 if not os.path.isdir(os.path.join(CHECKOUT, ".git")):
