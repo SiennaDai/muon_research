@@ -254,33 +254,50 @@ def fig_ns_region() -> None:
              f"{(1-lin_energy)*100:.2f}% energy", fontsize=9.5, color="#8b1a1a")
     ax1.legend(loc="lower right", frameon=False, fontsize=9)
 
-    reductions = [0.0, red_lin * 1000, red_nor * 1000]
-    labels = ["no write-back\n(INT3)", "write back\nnear-linear", "write back\nnormalized"]
-    colors = ["#7f7f7f", "#4c78a8", "#d62728"]
-    ax2.bar(range(3), reductions, color=colors, width=0.55)
-    for i, v in enumerate(reductions):
-        ax2.text(i, v + 3.0, f"{v:.1f}", ha="center", fontsize=12)
-    ax2.set_xticks(range(3))
-    ax2.set_xticklabels(labels, fontsize=10.5)
-    ax2.set_ylim(0, 125)
-    ax2.set_ylabel("reduction in post-NS update relL2 (×10$^{-3}$)\n"
-                   "(vs no write-back; higher is better)")
-    ax2.set_title("Write-back split by NS behavior", fontsize=13)
-    ax2.grid(axis="y", alpha=0.22)
+    xs_e = [lin_energy * 100, (1 - lin_energy) * 100]
+    ys_g = [share_lin * 100, share_nor * 100]
+    colors = ["#4c78a8", "#d62728"]
+    ax2.set_xscale("log")
+    ax2.set_yscale("log")
+    ax2.set_xlim(0.03, 200)
+    ax2.set_ylim(0.5, 150)
+    line = np.logspace(np.log10(0.5), np.log10(150), 50)
+    ax2.plot(line, line, "--", color="#666666", linewidth=1.2)
+    ax2.fill_between(line, line, 150, color="#d62728", alpha=0.05)
+    ax2.fill_between(line, 0.5, line, color="#7f7f7f", alpha=0.05)
+    for xi, yi, c in zip(xs_e, ys_g, colors):
+        ax2.plot([xi, xi], [xi, yi], ":", color=c, linewidth=1.2)
+        ax2.scatter([xi], [yi], s=190, color=c, edgecolor="white",
+                    linewidth=1.2, zorder=4)
+    ax2.annotate(f"near-linear\n{lin_energy*100:.2f}% energy\n"
+                 f"{share_lin*100:.1f}% gain\n{per_energy:.0f}x",
+                 (xs_e[0], ys_g[0]), xytext=(10, -4), textcoords="offset points",
+                 fontsize=9.5, color="#2166ac")
+    ax2.annotate(f"normalized\n{(1-lin_energy)*100:.2f}% energy\n"
+                 f"{share_nor*100:.1f}% gain\n"
+                 f"{share_nor/(1-lin_energy):.2f}x",
+                 (xs_e[1], ys_g[1]), xytext=(-14, -44), textcoords="offset points",
+                 ha="right", va="top", fontsize=9.5, color="#8b1a1a")
+    ax2.set_xlabel("share of error energy (%)")
+    ax2.set_ylabel("share of individual write-back gain (%)")
+    ax2.set_title("Destruction power per unit error energy", fontsize=13)
+    ax2.grid(alpha=0.2, which="both")
+    ax2.text(2.2, 2.2, "proportional", fontsize=8.5, color="#777777",
+             rotation=45, ha="left", va="bottom")
     fig.text(0.5, 0.075,
-             f"near-linear: {share_lin*100:.1f}% of individual gain from "
-             f"{lin_energy*100:.2f}% of energy;   normalized: {share_nor*100:.1f}% "
-             f"from {100*(1-lin_energy):.2f}%;   per-unit-energy efficiency ratio: "
-             f"{per_energy:.0f}x",
+             f"absolute reductions (post-NS relL2): near-linear {red_lin*1000:.1f}e-3, "
+             f"normalized {red_nor*1000:.1f}e-3;  per-unit-energy gain ratio {per_energy:.0f}x",
              ha="center", fontsize=8.8, color="#555555")
     fig.text(0.5, 0.042,
-             f"individual gains sum to {100*(red_lin+red_nor)/red_all:.0f}% of all-write-back "
-             f"({(red_lin+red_nor)*1000:.1f} vs {red_all*1000:.1f}e-3); non-additive",
+             f"individual gains sum to {(red_lin+red_nor)*1000:.1f}e-3 = "
+             f"{100*(red_lin+red_nor)/red_all:.0f}% of all-write-back {red_all*1000:.1f}e-3; "
+             f"cross term {(red_all-red_lin-red_nor)*1000:.1f}e-3 "
+             f"({100*(red_all-red_lin-red_nor)/red_all:.0f}%)",
              ha="center", fontsize=8.8, color="#555555")
     fig.text(0.5, 0.010,
              "x = sigma(D)/||D||_F; D = G + mu*M; 5-step NS map oscillates around 1 for x >~ 0.01",
              ha="center", fontsize=8.5, color="#777777")
-    fig.suptitle("Write-back after direct INT3: near-linear vs normalized NS region",
+    fig.suptitle("NS-region write-back: destruction power per unit error energy",
                  fontsize=15, y=0.98)
     fig.subplots_adjust(left=0.08, right=0.98, top=0.86, bottom=0.21, wspace=0.25)
     fig.savefig(OUT / "fig_ns_region_writeback.png", dpi=200)
