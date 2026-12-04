@@ -130,44 +130,27 @@ def example_quantization():
 
 def fig_zeroing() -> None:
     m, qh, z_direct, z_res, z_p98, z_vq, hat2, res = example_quantization()
-    fig = plt.figure(figsize=(12.8, 7.2))
-    gs = fig.add_gridspec(2, 3, width_ratios=[1.15, 1, 1],
-                          wspace=0.18, hspace=0.30)
-
-    ax0 = fig.add_subplot(gs[:, 0])
-    labels = ["direct\nINT3", "residual\nmax", "residual\np98", "2D VQ\nrank 8"]
-    vals = [z_direct * 100, z_res * 100, z_p98 * 100, z_vq * 100]
-    colors = ["#b22222", "#e07b39", "#e6b800", "#2a9d8f"]
-    ax0.bar(range(4), vals, color=colors, width=0.62)
-    for i, v in enumerate(vals):
-        ax0.text(i, v + 2.0, f"{v:.1f}%", ha="center", fontsize=11)
-    ax0.set_xticks(range(4))
-    ax0.set_xticklabels(labels, fontsize=10)
-    ax0.set_ylim(0, 95)
-    ax0.set_ylabel("zero-mapping rate (%)")
-    ax0.set_title("Near-zero values collapse to zero", fontsize=12.5)
-    ax0.grid(axis="y", alpha=0.22)
-
-    vmax = float(torch.quantile(m.abs().reshape(-1), 0.99))
-    panels = (
-        (m.numpy(), "RdBu_r", "M (FP32)", -vmax, vmax),
-        (qh.numpy(), "RdBu_r", f"Q(M), INT3 ({z_direct*100:.0f}% zeros)", -vmax, vmax),
-        ((qh == 0).float().numpy(), "Greys", "zero mask (black = 0)", 0, 1),
-        ((qh - m).abs().numpy(), "magma", "|Q(M) − M|", None, None),
-    )
-    for k, (data, cmap, title, vmin, vmax_) in enumerate(panels):
-        ax = fig.add_subplot(gs[k // 2, 1 + k % 2])
-        if vmin is None:
-            ax.imshow(data, cmap=cmap, interpolation="nearest")
-        else:
-            ax.imshow(data, cmap=cmap, vmin=vmin, vmax=vmax_, interpolation="nearest")
-        ax.set_title(title, fontsize=11)
+    vmax = float(torch.quantile(m.abs().reshape(-1), 0.995))
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list("blue_white_red",
+                                            ["#2166ac", "#f7f7f7", "#b2182b"])
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 6.6))
+    im = ax1.imshow(m.abs().numpy(), cmap=cmap, vmin=0, vmax=vmax,
+                    interpolation="nearest")
+    ax2.imshow(qh.abs().numpy(), cmap=cmap, vmin=0, vmax=vmax,
+               interpolation="nearest")
+    for ax, title in ((ax1, "before: M (FP32)"), (ax2, "after: Q(M) (INT3)")):
+        ax.set_title(title, fontsize=13)
         ax.set_xticks([]); ax.set_yticks([])
         for spine in ax.spines.values():
             spine.set_visible(False)
-    fig.suptitle("Direct quantization destroys the small values "
-                 "(V matrix 384×384, seed0 / update 4096)", fontsize=14.5, y=0.98)
-    fig.subplots_adjust(left=0.06, right=0.98, top=0.88, bottom=0.08)
+    cbar = fig.colorbar(im, ax=[ax1, ax2], fraction=0.035, pad=0.02)
+    cbar.set_label("|value|", fontsize=12)
+    fig.suptitle("Quantization before/after (shared magnitude scale)", fontsize=15, y=0.97)
+    fig.text(0.5, 0.02,
+             "V matrix 384×384, seed0 / update 4096; |·|; shared scale [0, p99.5]",
+             ha="center", fontsize=9.5, color="#555555")
+    fig.subplots_adjust(left=0.04, right=0.92, top=0.87, bottom=0.10, wspace=0.05)
     fig.savefig(OUT / "fig_tail_zeroing.png", dpi=200)
     plt.close(fig)
 
