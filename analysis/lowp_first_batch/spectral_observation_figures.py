@@ -319,22 +319,26 @@ def fig_ns_separation() -> None:
     base = mean["baseline"]
     red = {v: (base - mean[v]) * 1000 for v in by}
     fig, ax = plt.subplots(figsize=(11.5, 7.2))
-    ys = [0, 1]
-    vals = [("near-linear", red["pre_lin"], red["post_lin"], "25% modes / 0.06% energy"),
-            ("normalized", red["pre_nor"], red["post_nor"], "75% modes / 99.9% energy")]
-    for y, (name, pre, post, frac) in zip(ys, vals):
+    ys = [1, 0]
+    vals = [("Exp1 vs Exp4: quantize region 1, keep region 2 exact",
+             red["pre_nor"], red["post_nor"], "Exp1", "Exp4"),
+            ("Exp2 vs Exp3: quantize region 2, keep region 1 exact",
+             red["pre_lin"], red["post_lin"], "Exp2", "Exp3")]
+    for i, (y, (name, pre, post, lp, lpost)) in enumerate(zip(ys, vals)):
         ax.plot([pre, post], [y, y], color="#bbbbbb", linewidth=2.2, zorder=1)
         ax.scatter([pre], [y], color="#4c78a8", s=190, edgecolor="white",
                    linewidth=1.2, zorder=3,
-                   label="pre-separation" if name == "near-linear" else None)
+                   label="pre-separation" if i == 0 else None)
         ax.scatter([post], [y], color="#e07b39", s=190, edgecolor="white",
                    linewidth=1.2, zorder=3,
-                   label="post write-back" if name == "near-linear" else None)
-        ax.annotate(f"{pre:.1f}", (pre, y), xytext=(0, 11), textcoords="offset points",
-                    ha="center", fontsize=10.5, color="#2166ac")
-        ax.annotate(f"{post:.1f}", (post, y), xytext=(0, 11), textcoords="offset points",
-                    ha="center", fontsize=10.5, color="#8b4a1a")
-        ax.text(3.2, y + 0.16, f"{name}  ({frac})", fontsize=11, color="#333333")
+                   label="post write-back" if i == 0 else None)
+        ax.annotate(f"{lp}  {pre:.1f}", (pre, y), xytext=(0, 11),
+                    textcoords="offset points", ha="center", fontsize=10.5,
+                    color="#2166ac")
+        ax.annotate(f"{lpost}  {post:.1f}", (post, y), xytext=(0, 11),
+                    textcoords="offset points", ha="center", fontsize=10.5,
+                    color="#8b4a1a")
+        ax.text(3.2, y + 0.16, name, fontsize=10.5, color="#333333")
         gap = pre - post
         mid = (pre * post) ** 0.5
         ax.text(mid, y - 0.18, f"pre − post = {gap:+.1f}e-3",
@@ -343,7 +347,7 @@ def fig_ns_separation() -> None:
     ax.set_xlim(3, 1100)
     ax.set_ylim(-0.55, 1.55)
     ax.set_yticks(ys)
-    ax.set_yticklabels(["near-linear", "normalized"], fontsize=12)
+    ax.set_yticklabels(["pair A", "pair B"], fontsize=11)
     ax.set_xlabel("reduction in post-NS update relL2 (×10$^{-3}$, log scale)")
     ax.set_title("Pre-separation vs post write-back by NS region", pad=14)
     ax.grid(axis="x", alpha=0.22, which="both")
@@ -352,8 +356,8 @@ def fig_ns_separation() -> None:
              f"baseline relL2 = {base:.4f} (post-NS); all-exact = 0.",
              ha="center", fontsize=9.0, color="#555555")
     fig.text(0.5, 0.028,
-             "pre-separation stores the region exactly; normalized = 75% of modes, "
-             "so this is a mechanism probe, not a bit-matched codec.",
+             "region 1 = near-linear (25% modes, 0.06% energy); region 2 = normalized "
+             "(75% modes, 99.9% energy); mechanism probe, not a bit-matched codec.",
              ha="center", fontsize=9.0, color="#555555")
     fig.subplots_adjust(left=0.16, right=0.97, top=0.9, bottom=0.15)
     fig.savefig(OUT / "fig_ns_region_separation.png", dpi=200)
