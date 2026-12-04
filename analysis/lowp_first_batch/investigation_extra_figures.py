@@ -96,86 +96,96 @@ def fig_ns_two_panel() -> None:
 
 
 def fig_quant_grids() -> None:
-    _, _, r = load_v()
-    flat = r.reshape(-1)
-    blocks = flat.reshape(-1, BLOCK)
-    # pick a block with a large max/p98 ratio for illustration
-    ratios = blocks.abs().amax(1) / torch.quantile(blocks.abs(), 0.98, dim=1).clamp_min(1e-30)
-    idx = int(torch.argmax(ratios))
-    blk = blocks[idx].numpy()
-    s_max = float(np.abs(blk).max())
-    s_p98 = float(np.quantile(np.abs(blk), 0.98))
+    m, low, r = load_v()
+    bm = m.reshape(-1).reshape(-1, BLOCK).abs()
+    br = r.reshape(-1).reshape(-1, BLOCK).abs()
+    ratios = br.amax(1) / bm.amax(1).clamp_min(1e-30)
+    idx = int((ratios - ratios.median()).abs().argmin())
+    full = m.reshape(-1).reshape(-1, BLOCK)[idx].numpy()
+    resid = r.reshape(-1).reshape(-1, BLOCK)[idx].numpy()
+    s_full = float(np.abs(full).max())
+    s_res = float(np.abs(resid).max())
 
     def q_zero_rate(values, scale):
         q = np.round(values / scale * 3).clip(-3, 3) / 3
         return float((q == 0).mean())
 
-    z_max = q_zero_rate(blk, s_max)
-    z_p98 = q_zero_rate(blk, s_p98)
+    z_full = q_zero_rate(full, s_full)
+    z_res = q_zero_rate(resid, s_res)
+    xr = 0.36 * s_full
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 7.2))
-    for ax, scale, z, title, rng in (
-        (ax1, s_max, z_max, "scale = block max", s_max),
-        (ax2, s_p98, z_p98, "scale = p98", s_p98),
+    for ax, values, scale, z, title in (
+        (ax1, full, s_full, z_full, "quantize full M"),
+        (ax2, resid, s_res, z_res, "quantize M - M_k (top-8 removed)"),
     ):
-        ax.hist(blk, bins=120, range=(-rng, rng), color="#4c78a8", alpha=0.55)
+        ax.hist(values, bins=120, range=(-xr, xr), color="#4c78a8", alpha=0.55)
         for level in (-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1):
-            ax.axvline(level * scale, color="#d62728", linewidth=1.2, alpha=0.8)
-        ax.set_xlim(-rng, rng)
-        ax.set_xlabel("residual value")
+            v = level * scale
+            if abs(v) <= xr:
+                ax.axvline(v, color="#d62728", linewidth=1.3, alpha=0.85)
+        ax.set_xlim(-xr, xr)
+        ax.set_xlabel("value")
         ax.set_ylabel("count")
-        ax.set_title(f"{title}   (zero-mapped {z*100:.1f}%)", fontsize=12.5)
+        ax.set_title(f"{title}\n(block max {scale:.2e}, zero-mapped {z*100:.1f}%)",
+                     fontsize=12)
         ax.grid(alpha=0.2)
-        ax.text(0.02, 0.95, "levels = k·scale/3", transform=ax.transAxes,
+        ax.text(0.02, 0.95, "red: INT3 levels", transform=ax.transAxes,
                 fontsize=9.5, color="#8b1a1a", va="top")
-        if scale == s_p98:
-            ax.text(0.98, 0.95, "beyond p98: clipped", transform=ax.transAxes,
-                    fontsize=9.0, color="#555555", ha="right", va="top")
-    fig.suptitle("Range sets the density of representable values", fontsize=15, y=0.98)
+    fig.suptitle("Same 3-bit budget: removing top-8 densifies the grid near zero", fontsize=15, y=0.98)
     fig.text(0.5, 0.02,
-             f"One residual block (2048 values); block max = {s_max:.2e}, p98 = {s_p98:.2e}; "
-             "INT3 levels shown.",
+             f"One block (2048 values, block max ratio {s_res/s_full:.2f}); "
+             "x-axis zoomed to ±0.36 of the full block max; INT3 levels = k*scale/3.",
              ha="center", fontsize=9.0, color="#555555")
-    fig.subplots_adjust(left=0.07, right=0.98, top=0.87, bottom=0.13, wspace=0.2)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.85, bottom=0.14, wspace=0.2)
     fig.savefig(OUT / "fig_quant_grids.png", dpi=200)
     plt.close(fig)
 
 
 def fig_range_topk() -> None:
     m, low, r = load_v()
-    am, al, ar = m.abs().reshape(-1).numpy(), low.abs().reshape(-1).numpy(), r.abs().reshape(-1).numpy()
-    # left: scatter |M| vs |M_k| (log-log), sample for visibility
-    gen = np.random.default_rng(0)
-    take = gen.choice(am.size, size=min(30000, am.size), replace=False)
+    u, sv, vh = torch.linalg.svd(m, full_matrices=False)
+    ks = (0, 1, 2, 4, 8, 16)
+    med, gmax = [], []
+    for k in ks:
+        rr = m if k == 0 else m - (u[:, :k] * sv[:k]) @ vh[:k]
+        blocks = rr.reshape(-1).reshape(-1, BLOCK).abs()
+        mx = blocks.amax(1)
+        med.append(float(mx.median()))
+        gmax.append(float(rr.abs().max()))
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 7.2))
-    ax1.loglog(am[take], al[take], ".", markersize=2, alpha=0.2, color="#4c78a8")
-    lim = max(float(am.max()), 1e-6)
-    ax1.plot([1e-6, lim], [1e-6, lim], "--", color="#666666", linewidth=1.2)
-    ax1.set_xlim(1e-6, lim)
-    ax1.set_ylim(1e-6, lim)
-    ax1.set_xlabel("|M| element")
-    ax1.set_ylabel("|M_k| at the same position")
-    ax1.set_title("Top-8 captures the large values", fontsize=13)
+    xs = np.arange(len(ks))
+    ax1.plot(xs, med, "-o", color="#4c78a8", linewidth=2.2, markersize=7,
+             label="median block max")
+    ax1.plot(xs, gmax, "-s", color="#d62728", linewidth=1.8, markersize=6,
+             label="global max")
+    ax1.set_yscale("log")
+    ax1.set_xticks(xs)
+    ax1.set_xticklabels([str(k) for k in ks])
+    ax1.set_xlabel("rank k kept exactly")
+    ax1.set_ylabel("max |M - M_k| (log scale)")
+    ax1.set_title("The largest few values set the range", fontsize=13)
     ax1.grid(alpha=0.2, which="both")
-    ax1.text(0.03, 0.93, "points near the diagonal:\nlarge values live in M_k",
-             transform=ax1.transAxes, fontsize=9.5, color="#333333", va="top")
+    ax1.legend(frameon=False, fontsize=10)
+    ax1.annotate("k = 0 -> 1 drops the max by ~55%", (0.5, med[0] ** 0.5 * med[1] ** 0.5),
+                 xytext=(0.4, med[0] * 0.75), fontsize=9.5, color="#555555")
+    ax1.text(0.03, 0.08, "k = 0 is the full matrix", transform=ax1.transAxes,
+             fontsize=9.0, color="#777777")
 
     bm = m.reshape(-1).reshape(-1, BLOCK).abs()
     br = r.reshape(-1).reshape(-1, BLOCK).abs()
-    pm = torch.quantile(bm, 0.98, dim=1)
-    pr = torch.quantile(br, 0.98, dim=1)
-    ratios = (pr / pm).numpy()
+    ratios = (br.amax(1) / bm.amax(1)).numpy()
     ax2.hist(ratios, bins=18, color="#d62728", alpha=0.6, edgecolor="white")
     ax2.axvline(1.0, color="#666666", linestyle="--", linewidth=1.2,
                 label="no range reduction")
     ax2.axvline(float(np.median(ratios)), color="#8b1a1a", linewidth=1.5,
                 label=f"median = {np.median(ratios):.2f}")
     ax2.set_xlim(0, 1.15)
-    ax2.set_xlabel("block p98(|M - M_k|) / p98(|M|)")
+    ax2.set_xlabel("block max(|M - M_8|) / max(|M|)")
     ax2.set_ylabel("block count")
-    ax2.set_title("Removing top-8 lowers the block range", fontsize=13)
+    ax2.set_title("Top-8 lowers the block max", fontsize=13)
     ax2.grid(axis="y", alpha=0.2)
-    ax2.legend(frameon=False, fontsize=9.5, loc="upper left")
-    fig.suptitle("Top-k contains the values that set the quantization range", fontsize=15, y=0.98)
+    ax2.legend(frameon=False, fontsize=9.5)
+    fig.suptitle("Top-k contains the values that pull up the quantization range", fontsize=15, y=0.98)
     fig.subplots_adjust(left=0.07, right=0.98, top=0.87, bottom=0.12, wspace=0.25)
     fig.savefig(OUT / "fig_range_topk.png", dpi=200)
     plt.close(fig)
