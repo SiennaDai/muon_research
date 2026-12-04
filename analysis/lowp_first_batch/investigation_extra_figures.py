@@ -134,7 +134,8 @@ def fig_quant_grids() -> None:
     fig.suptitle("Same 3-bit budget: removing top-8 densifies the grid near zero", fontsize=15, y=0.98)
     fig.text(0.5, 0.02,
              f"One block (2048 values, block max ratio {s_res/s_full:.2f}); "
-             "x-axis zoomed to ±0.36 of the full block max; INT3 levels = k*scale/3.",
+             "x-axis zoomed to ±0.36 of the full block max; INT3 levels = k*scale/3. "
+             "INT3 is a uniform probe; the production codec uses a learned 2D VQ codebook.",
              ha="center", fontsize=9.0, color="#555555")
     fig.subplots_adjust(left=0.07, right=0.98, top=0.85, bottom=0.14, wspace=0.2)
     fig.savefig(OUT / "fig_quant_grids.png", dpi=200)
@@ -191,11 +192,51 @@ def fig_range_topk() -> None:
     plt.close(fig)
 
 
+
+
+def fig_value_heavy_tail() -> None:
+    m, _, _ = load_v()
+    vals = m.abs().reshape(-1).numpy()
+    vals = vals[vals > 0]
+    lo, hi = max(vals.min(), 1e-8), vals.max()
+    bins = np.logspace(np.log10(lo), np.log10(hi), 42)
+    counts, edges = np.histogram(vals, bins=bins)
+    centers = np.sqrt(edges[:-1] * edges[1:])
+    widths = edges[1:] - edges[:-1]
+    fig, ax = plt.subplots(figsize=(11.5, 7.2))
+    ax.bar(centers, counts, width=widths * 0.92, color="#4c78a8", alpha=0.85,
+           align="center")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("|value| (log bins)")
+    ax.set_ylabel("element count (log scale)")
+    ax.set_title("The momentum matrix is heavy-tailed", pad=14)
+    ax.grid(alpha=0.2, which="both")
+    top = np.quantile(vals, 0.99)
+    frac = float((vals >= top).mean())
+    ax.axvline(top, color="#d62728", linestyle="--", linewidth=1.4)
+    ax.text(top * 0.82, counts.max() * 0.55,
+            f"top 1%: |value| >= {top:.2e}\n({frac*100:.1f}% of elements)",
+            fontsize=10, color="#8b1a1a", va="top", ha="right")
+    ax.text(0.03, 0.06,
+            f"max = {vals.max():.2e}; median = {np.median(vals):.2e}; "
+            f"max / median = {vals.max()/np.median(vals):.0f}x",
+            transform=ax.transAxes, fontsize=9.5, color="#555555")
+    fig.text(0.5, 0.02,
+             "V matrix (384x384, seed0/update 4096). A few large values sit far above the bulk; "
+             "they are what set the block quantization range.",
+             ha="center", fontsize=9.0, color="#555555")
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.9, bottom=0.12)
+    fig.savefig(OUT / "fig_value_heavy_tail.png", dpi=200)
+    plt.close(fig)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig_ns_two_panel()
     fig_quant_grids()
     fig_range_topk()
+    fig_value_heavy_tail()
     print("wrote extra figures to", OUT)
 
 
