@@ -144,13 +144,14 @@ def fig_zeroing() -> None:
         ax.set_xticks([]); ax.set_yticks([])
         for spine in ax.spines.values():
             spine.set_visible(False)
-    cbar = fig.colorbar(im, ax=[ax1, ax2], fraction=0.035, pad=0.02)
+    cax = fig.add_axes([0.905, 0.17, 0.016, 0.64])
+    cbar = fig.colorbar(im, cax=cax)
     cbar.set_label("|value|", fontsize=12)
     fig.suptitle("Quantization before/after (shared magnitude scale)", fontsize=15, y=0.97)
     fig.text(0.5, 0.02,
              "V matrix 384×384, seed0 / update 4096; |·|; shared scale [0, p99.5]",
              ha="center", fontsize=9.5, color="#555555")
-    fig.subplots_adjust(left=0.04, right=0.92, top=0.87, bottom=0.10, wspace=0.05)
+    fig.subplots_adjust(left=0.04, right=0.88, top=0.87, bottom=0.10, wspace=0.06)
     fig.savefig(OUT / "fig_tail_zeroing.png", dpi=200)
     plt.close(fig)
 
