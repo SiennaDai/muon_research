@@ -365,12 +365,63 @@ def fig_ns_separation() -> None:
     print("ns separation", {k: round(v, 1) for k, v in red.items()})
 
 
+
+
+def fig_ns_factorial() -> None:
+    import numpy as np
+    path = ROOT / "results/lowp_first_batch/ns_region_separation/separation.csv"
+    rows = list(csv.DictReader(path.open()))
+    by = {v: [r for r in rows if r["variant"] == v]
+          for v in ("baseline", "separate", "pre_nor", "post_nor")}
+    mean = {v: st.mean(float(r["rel_U"]) for r in by[v]) for v in by}
+    base = mean["baseline"]
+    red = {v: (base - mean[v]) * 1000 for v in by}
+    grid = np.array([[red["baseline"], red["post_nor"]],
+                     [red["separate"], red["pre_nor"]]])
+    names = [["baseline", "Exp4"], ["separate", "Exp1"]]
+    fig, ax = plt.subplots(figsize=(10.5, 7.2))
+    im = ax.imshow(grid, cmap="YlOrRd", vmin=0, vmax=760, aspect="auto")
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(["region 2 quantized", "region 2 exact"], fontsize=12)
+    ax.xaxis.tick_top()
+    ax.set_yticks([0, 1])
+    ax.set_yticklabels(["region 1\nshared scale", "region 1\nown scale"], fontsize=12)
+    ax.tick_params(length=0)
+    for i in range(2):
+        for j in range(2):
+            v = grid[i, j]
+            color = "white" if v > 400 else "#1a1a1a"
+            ax.text(j, i, f"{names[i][j]}\n{v:.1f}e-3", ha="center", va="center",
+                    fontsize=13, color=color)
+    ax.set_xticks(np.arange(-0.5, 2, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, 2, 1), minor=True)
+    ax.grid(which="minor", color="white", linewidth=2.5)
+    ax.tick_params(which="minor", length=0)
+    cbar = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
+    cbar.set_label("reduction in post-NS relL2 (×10$^{-3}$)", fontsize=11)
+    ax.set_title("Both conditions are necessary", pad=42, fontsize=15)
+    fig.text(0.5, 0.06,
+             "A (region 2 exact) at shared scale: +102.2e-3; at own scale: +720.4e-3.  "
+             "B (own scale) at quantized: +3.1e-3; at exact: +621.3e-3.  "
+             f"Interaction: +618.2e-3.",
+             ha="center", fontsize=9.0, color="#555555")
+    fig.text(0.5, 0.025,
+             f"baseline relL2 = {base:.4f}; angle: baseline 59.3°, Exp4 53.6°, "
+             "separate 59.0°, Exp1 17.6°; direct INT3, 300 matrices.",
+             ha="center", fontsize=9.0, color="#555555")
+    fig.subplots_adjust(left=0.19, right=0.98, top=0.78, bottom=0.17)
+    fig.savefig(OUT / "fig_ns_region_factorial.png", dpi=200)
+    plt.close(fig)
+    print("factorial", {k: round(v, 1) for k, v in red.items()})
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig_sensitivity()
     fig_zeroing()
     fig_ns_region()
     fig_ns_separation()
+    fig_ns_factorial()
     print("wrote 3 figures to", OUT)
 
 

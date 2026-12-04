@@ -96,6 +96,7 @@ def main() -> None:
                 e_nor = proj(e, nor)
                 variants = {
                     "baseline": q,
+                    "separate": q3(m_lin) + q3(m_nor),
                     "pre_lin": m_lin + q3(m - m_lin),
                     "pre_nor": m_nor + q3(m - m_nor),
                     "post_lin": q + e_lin,
@@ -123,7 +124,7 @@ def main() -> None:
     for row in rows:
         groups[row["variant"]].append(row)
     print(f"{'variant':9s} {'n':>4s} {'relL2':>8s} {'cos':>8s}")
-    for v in ("baseline", "pre_lin", "post_lin", "pre_nor", "post_nor", "all"):
+    for v in ("baseline", "separate", "pre_lin", "post_lin", "pre_nor", "post_nor", "all"):
         items = groups[v]
         print(f"{v:9s} {len(items):4d} "
               f"{st.mean(float(x['rel_U']) for x in items):8.4f} "
