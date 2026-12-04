@@ -23,6 +23,10 @@ DATA = ROOT / "results" / "lowp_first_batch" / "rank_sweep_down" / "rank_sweep_s
 OUT = DATA.parent / "rank_reduction_cost.csv"
 UNIT = {"Q": 0.0027, "K": 0.0033, "V": 0.0147, "O": 0.0224,
         "gate": 0.0145, "up": 0.0102, "down": 0.0374}
+SHARE = {"Q": 147456 / 1769472, "K": 147456 / 1769472,
+         "V": 147456 / 1769472, "O": 147456 / 1769472,
+         "gate": 393216 / 1769472, "up": 393216 / 1769472,
+         "down": 393216 / 1769472}
 TYPES = ("Q", "K", "V", "O", "gate", "up", "down")
 BASELINE = 8
 
@@ -47,14 +51,20 @@ def main() -> None:
             d_bits = b8 - br
             d_rel = rr - r8
             d_cos = c8 - cr
+            d_total = d_bits * SHARE[typ]
+            d_loss = d_rel * UNIT[typ]
             out.append({
                 "matrix": typ, "rank": rank, "bits": br,
                 "d_bits": d_bits, "rel_U": rr, "d_rel_U": d_rel,
                 "cos_U": cr, "d_cos_U": d_cos,
                 "d_rel_per_bit": d_rel / d_bits if d_bits else float("nan"),
                 "d_bits_per_rel": d_bits / d_rel if d_rel else float("nan"),
-                "d_loss_per_bit": d_rel * UNIT[typ] / d_bits if d_bits else float("nan"),
-                "d_bits_per_loss": d_bits / (d_rel * UNIT[typ]) if d_rel else float("nan"),
+                "d_loss_per_bit": d_loss / d_bits if d_bits else float("nan"),
+                "d_bits_per_loss": d_bits / d_loss if d_loss else float("nan"),
+                "share": SHARE[typ], "d_total_bits": d_total,
+                "d_loss_proxy": d_loss,
+                "d_rel_per_total_bit": d_rel / d_total if d_total else float("nan"),
+                "d_loss_per_total_bit": d_loss / d_total if d_total else float("nan"),
             })
     with OUT.open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(out[0]))
@@ -62,12 +72,14 @@ def main() -> None:
         writer.writerows(out)
     print("wrote", OUT)
     print(f"{'type':5s} {'rank':>4s} {'save_bit':>8s} {'d_rel':>7s} {'d_cos':>7s} "
-          f"{'rel/bit':>8s} {'loss/bit':>9s}")
+          f"{'rel/bit':>8s} {'loss/bit':>9s} {'tbit':>7s} {'rel/tbit':>9s} {'loss/tbit':>10s}")
     for row in out:
         if row["rank"] in (2, 4):
             print(f"{row['matrix']:5s} {row['rank']:4d} {row['d_bits']:8.3f} "
                   f"{row['d_rel_U']:7.3f} {row['d_cos_U']:7.3f} "
-                  f"{row['d_rel_per_bit']:8.3f} {row['d_loss_per_bit']:9.5f}")
+                  f"{row['d_rel_per_bit']:8.3f} {row['d_loss_per_bit']:9.5f} "
+                  f"{row['d_total_bits']:7.4f} {row['d_rel_per_total_bit']:9.3f} "
+                  f"{row['d_loss_per_total_bit']:10.5f}")
 
 
 if __name__ == "__main__":
