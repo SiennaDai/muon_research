@@ -197,34 +197,20 @@ def fig_range_topk() -> None:
 def fig_value_heavy_tail() -> None:
     m, _, _ = load_v()
     vals = m.abs().reshape(-1).numpy()
-    vals = vals[vals > 0]
-    lo, hi = max(vals.min(), 1e-8), vals.max()
-    bins = np.logspace(np.log10(lo), np.log10(hi), 42)
+    bins = np.linspace(0.0, float(vals.max()), 60)
     counts, edges = np.histogram(vals, bins=bins)
-    centers = np.sqrt(edges[:-1] * edges[1:])
-    widths = edges[1:] - edges[:-1]
+    centers = 0.5 * (edges[:-1] + edges[1:])
+    width = edges[1] - edges[0]
     fig, ax = plt.subplots(figsize=(11.5, 7.2))
-    ax.bar(centers, counts, width=widths * 0.92, color="#4c78a8", alpha=0.85,
-           align="center")
-    ax.set_xscale("log")
+    ax.bar(centers, counts, width=width * 0.92, color="#4c78a8")
     ax.set_yscale("log")
-    ax.set_xlabel("|value| (log bins)")
+    ax.set_xlim(0, float(vals.max()) * 1.02)
+    ax.set_xlabel("|value|")
     ax.set_ylabel("element count (log scale)")
-    ax.set_title("The momentum matrix is heavy-tailed", pad=14)
-    ax.grid(alpha=0.2, which="both")
-    top = np.quantile(vals, 0.99)
-    frac = float((vals >= top).mean())
-    ax.axvline(top, color="#d62728", linestyle="--", linewidth=1.4)
-    ax.text(top * 0.82, counts.max() * 0.55,
-            f"top 1%: |value| >= {top:.2e}\n({frac*100:.1f}% of elements)",
-            fontsize=10, color="#8b1a1a", va="top", ha="right")
-    ax.text(0.03, 0.06,
-            f"max = {vals.max():.2e}; median = {np.median(vals):.2e}; "
-            f"max / median = {vals.max()/np.median(vals):.0f}x",
-            transform=ax.transAxes, fontsize=9.5, color="#555555")
+    ax.set_title("Heavy-tailed distribution of |value|", pad=14)
+    ax.grid(axis="y", alpha=0.2)
     fig.text(0.5, 0.02,
-             "V matrix (384x384, seed0/update 4096). A few large values sit far above the bulk; "
-             "they are what set the block quantization range.",
+             "V matrix (384x384, seed0/update 4096); linear value bins.",
              ha="center", fontsize=9.0, color="#555555")
     fig.subplots_adjust(left=0.1, right=0.97, top=0.9, bottom=0.12)
     fig.savefig(OUT / "fig_value_heavy_tail.png", dpi=200)
