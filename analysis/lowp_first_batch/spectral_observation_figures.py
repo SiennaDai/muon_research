@@ -415,6 +415,57 @@ def fig_ns_factorial() -> None:
     print("factorial", {k: round(v, 1) for k, v in red.items()})
 
 
+
+
+def fig_ns_map() -> None:
+    import numpy as np
+    path = ROOT / "results/lowp_first_batch/ns_region_writeback/ns_region.csv"
+    rows = list(csv.DictReader(path.open()))
+    base_rows = [r for r in rows if r["variant"] == "none"]
+    lin_mode = st.mean(float(r["linear_mode_fraction"]) for r in base_rows)
+    lin_energy = st.mean(float(r["linear_energy_fraction"]) for r in base_rows)
+    a, b, c = 3.4445, -4.7750, 2.0315
+    def pmap(x):
+        y = x.copy()
+        for _ in range(5):
+            y = a * y + b * y ** 3 + c * y ** 5
+        return y
+    xs = np.logspace(-5, 0, 600)
+    fig, ax = plt.subplots(figsize=(10.5, 7.2))
+    ax.plot(xs, pmap(xs), color="#333333", linewidth=2.4, zorder=3)
+    ax.plot(xs, a ** 5 * xs, "--", color="#4c78a8", linewidth=1.4,
+            label=r"linear limit  $a^5 x \approx 485x$")
+    ax.axvline(0.005, color="#666666", linestyle=":", linewidth=1.6)
+    ax.axvspan(1e-5, 0.005, color="#4c78a8", alpha=0.08, zorder=0)
+    ax.axvspan(0.005, 1.0, color="#d62728", alpha=0.06, zorder=0)
+    ax.set_xscale("log")
+    ax.set_xlim(1e-5, 1.0)
+    ax.set_ylim(0, 1.35)
+    ax.set_xlabel(r"$x=\sigma(D)/\|D\|_F$", fontsize=14)
+    ax.set_ylabel("NS output singular value  $p(x)$", fontsize=14)
+    ax.set_title("Newton–Schulz maps singular values non-uniformly", pad=14)
+    ax.grid(alpha=0.2)
+    ax.text(1.2e-5, 1.18, f"near-linear\n{lin_mode*100:.1f}% of modes, "
+             f"{lin_energy*100:.2f}% of energy", fontsize=10.5, color="#2166ac")
+    ax.text(0.012, 1.18, f"normalized\n{(1-lin_mode)*100:.1f}% of modes, "
+             f"{(1-lin_energy)*100:.2f}% of energy", fontsize=10.5, color="#8b1a1a")
+    ax.text(5e-5, 0.62, r"local slope $p'(x) \approx 485$", fontsize=10.5,
+            color="#2166ac", rotation=0)
+    ax.text(0.06, 0.12, "local slope $p'(x) = O(1)$", fontsize=10.5,
+            color="#8b1a1a")
+    ax.legend(loc="lower right", frameon=False, fontsize=10)
+    fig.text(0.5, 0.055,
+             "5-step NS map on D = G + mu*M; x = sigma(D)/||D||_F.",
+             ha="center", fontsize=9.0, color="#555555")
+    fig.text(0.5, 0.022,
+             "Near-linear below x ~ 0.005; O(1) above; the finite-step curve oscillates around 1 for x >~ 0.01.",
+             ha="center", fontsize=9.0, color="#555555")
+    fig.subplots_adjust(left=0.12, right=0.97, top=0.91, bottom=0.16)
+    fig.savefig(OUT / "fig_ns_map.png", dpi=200)
+    plt.close(fig)
+    print("wrote fig_ns_map.png")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig_sensitivity()
@@ -422,6 +473,7 @@ def main() -> None:
     fig_ns_region()
     fig_ns_separation()
     fig_ns_factorial()
+    fig_ns_map()
     print("wrote 3 figures to", OUT)
 
 
