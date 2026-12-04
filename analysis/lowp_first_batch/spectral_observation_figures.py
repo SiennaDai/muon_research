@@ -159,16 +159,17 @@ def fig_zeroing() -> None:
 def fig_writeback() -> None:
     path = ROOT / "results/lowp_first_batch/zero_mask_writeback/writeback_int3.csv"
     rows = list(csv.DictReader(path.open()))
-    order = ["none", "head", "zero"]
-    labels = ["no write-back\n(INT3)", "write back\nhead", "write back\nzero-mapped"]
-    colors = ["#7f7f7f", "#4c78a8", "#d62728"]
-    means, cosines = [], []
+    order = ["none", "zero", "nonzero"]
+    labels = ["no write-back\n(INT3)", "write back\nzero-mapped", "write back\nnon-zero"]
+    colors = ["#7f7f7f", "#d62728", "#4c78a8"]
+    means, cosines, fracs = [], [], []
     for g in order:
         sub = [r for r in rows if r["variant"] == g]
         means.append(st.mean(float(r["rel_U"]) for r in sub))
         cosines.append(st.mean(float(r["cos_U"]) for r in sub))
-    zero_frac = st.mean(float(r["zero_fraction"]) for r in rows if r["variant"] == "none")
-    head_frac = st.mean(float(r["head_mode_fraction"]) for r in rows if r["variant"] == "none")
+        fracs.append(st.mean(float(r["restored_fraction"]) for r in sub))
+    all_sub = [r for r in rows if r["variant"] == "all"]
+    all_mean = st.mean(float(r["rel_U"]) for r in all_sub)
     fig, ax = plt.subplots(figsize=(10.5, 7.2))
     reductions = [(means[0] - v) * 1000 for v in means]
     ax.bar(range(3), reductions, color=colors, width=0.55)
@@ -179,22 +180,30 @@ def fig_writeback() -> None:
     ax.set_ylim(0, 285)
     ax.set_ylabel("reduction in update relative L2 (×10$^{-3}$)\n"
                   "(vs no write-back; higher is better)")
-    ax.set_title("Write-back after direct INT3: head vs zero-mapped values", pad=14)
+    ax.set_title("Write-back after direct INT3: zero-mapped vs non-zero", pad=14)
     ax.grid(axis="y", alpha=0.22)
-    ax.text(0.02, 0.95,
-            "absolute relL2: " + " / ".join(f"{v:.4f}" for v in means) +
-            "\nupdate cosine: " + " / ".join(f"{c:.3f}" for c in cosines) +
-            f"\nrestored: head {head_frac*100:.1f}% of active modes; "
-            f"zero-mapped {zero_frac*100:.1f}% of elements" +
-            "\n300 tensors, 2 seeds; not an equal-budget comparison; groups non-additive",
-            transform=ax.transAxes, ha="left", va="top", fontsize=9.5,
-            color="#555555")
-    fig.subplots_adjust(left=0.12, right=0.97, top=0.9, bottom=0.15)
+    eff_zero = reductions[1] / (fracs[1] * 100)
+    eff_non = reductions[2] / (fracs[2] * 100)
+    fig.text(0.5, 0.075,
+             "absolute relL2: " + " / ".join(f"{v:.4f}" for v in means) +
+             ";   update cosine: " + " / ".join(f"{c:.3f}" for c in cosines),
+             ha="center", fontsize=8.8, color="#555555")
+    fig.text(0.5, 0.045,
+             f"restored: zero {fracs[1]*100:.1f}% / non-zero {fracs[2]*100:.1f}% of elements;   "
+             f"per 1% restored: zero {eff_zero:.2f} / non-zero {eff_non:.2f}",
+             ha="center", fontsize=8.8, color="#555555")
+    fig.text(0.5, 0.015,
+             f"zero + non-zero = {reductions[1]+reductions[2]:.1f}e-3, "
+             f"{100*(reductions[1]+reductions[2])/((means[0]-all_mean)*1000):.0f}% of all-write-back "
+             f"({(means[0]-all_mean)*1000:.1f}e-3); non-additive",
+             ha="center", fontsize=8.8, color="#555555")
+    fig.subplots_adjust(left=0.12, right=0.97, top=0.9, bottom=0.22)
     fig.savefig(OUT / "fig_head_tail_writeback.png", dpi=200)
     plt.close(fig)
     print("writeback means", [round(v, 4) for v in means],
           "cos", [round(v, 4) for v in cosines],
-          "zero_frac", round(zero_frac, 3), "head_frac", round(head_frac, 3))
+          "fracs", [round(v, 3) for v in fracs],
+          "eff", round(eff_zero, 2), round(eff_non, 2))
 
 
 def main() -> None:
