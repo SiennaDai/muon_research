@@ -206,11 +206,96 @@ def fig_writeback() -> None:
           "eff", round(eff_zero, 2), round(eff_non, 2))
 
 
+
+
+def fig_ns_region() -> None:
+    import numpy as np
+    path = ROOT / "results/lowp_first_batch/ns_region_writeback/ns_region.csv"
+    rows = list(csv.DictReader(path.open()))
+    by = {v: [r for r in rows if r["variant"] == v]
+          for v in ("none", "linear", "normal", "all")}
+    means = {v: st.mean(float(r["rel_U"]) for r in by[v]) for v in by}
+    cos = {v: st.mean(float(r["cos_U"]) for r in by[v]) for v in by}
+    lin_mode = st.mean(float(r["linear_mode_fraction"]) for r in by["none"])
+    lin_energy = st.mean(float(r["linear_energy_fraction"]) for r in by["none"])
+    red_lin = means["none"] - means["linear"]
+    red_nor = means["none"] - means["normal"]
+    red_all = means["none"] - means["all"]
+    share_lin = red_lin / (red_lin + red_nor)
+    share_nor = red_nor / (red_lin + red_nor)
+    per_energy = (share_lin / lin_energy) / (share_nor / (1 - lin_energy))
+
+    a, b, c = 3.4445, -4.7750, 2.0315
+    def pmap(x):
+        y = x.copy()
+        for _ in range(5):
+            y = a * y + b * y ** 3 + c * y ** 5
+        return y
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(12.8, 7.2), gridspec_kw={"width_ratios": [1.08, 1]})
+    xs = np.logspace(-5, 0, 500)
+    ax1.plot(xs, pmap(xs), color="#333333", linewidth=2.0, zorder=3)
+    ax1.plot(xs, a ** 5 * xs, "--", color="#4c78a8", linewidth=1.2,
+             label="linear limit 485x")
+    ax1.axvline(0.005, color="#666666", linestyle=":", linewidth=1.4)
+    ax1.axvspan(1e-5, 0.005, color="#4c78a8", alpha=0.08, zorder=0)
+    ax1.axvspan(0.005, 1.0, color="#d62728", alpha=0.06, zorder=0)
+    ax1.set_xscale("log")
+    ax1.set_xlim(1e-5, 1.0)
+    ax1.set_ylim(0, 1.35)
+    ax1.set_xlabel(r"$x=\sigma(D)/\|D\|_F$")
+    ax1.set_ylabel("NS output  $p(x)$")
+    ax1.set_title("NS map and the two regions", fontsize=13)
+    ax1.grid(alpha=0.2)
+    ax1.text(1.2e-5, 1.18, f"near-linear\n{lin_mode*100:.1f}% modes, "
+             f"{lin_energy*100:.2f}% energy", fontsize=9.5, color="#2166ac")
+    ax1.text(0.012, 1.18, f"normalized\n{(1-lin_mode)*100:.1f}% modes, "
+             f"{(1-lin_energy)*100:.2f}% energy", fontsize=9.5, color="#8b1a1a")
+    ax1.legend(loc="lower right", frameon=False, fontsize=9)
+
+    reductions = [0.0, red_lin * 1000, red_nor * 1000]
+    labels = ["no write-back\n(INT3)", "write back\nnear-linear", "write back\nnormalized"]
+    colors = ["#7f7f7f", "#4c78a8", "#d62728"]
+    ax2.bar(range(3), reductions, color=colors, width=0.55)
+    for i, v in enumerate(reductions):
+        ax2.text(i, v + 3.0, f"{v:.1f}", ha="center", fontsize=12)
+    ax2.set_xticks(range(3))
+    ax2.set_xticklabels(labels, fontsize=10.5)
+    ax2.set_ylim(0, 125)
+    ax2.set_ylabel("reduction in post-NS update relL2 (×10$^{-3}$)\n"
+                   "(vs no write-back; higher is better)")
+    ax2.set_title("Write-back split by NS behavior", fontsize=13)
+    ax2.grid(axis="y", alpha=0.22)
+    fig.text(0.5, 0.075,
+             f"near-linear: {share_lin*100:.1f}% of individual gain from "
+             f"{lin_energy*100:.2f}% of energy;   normalized: {share_nor*100:.1f}% "
+             f"from {100*(1-lin_energy):.2f}%;   per-unit-energy efficiency ratio: "
+             f"{per_energy:.0f}x",
+             ha="center", fontsize=8.8, color="#555555")
+    fig.text(0.5, 0.042,
+             f"individual gains sum to {100*(red_lin+red_nor)/red_all:.0f}% of all-write-back "
+             f"({(red_lin+red_nor)*1000:.1f} vs {red_all*1000:.1f}e-3); non-additive",
+             ha="center", fontsize=8.8, color="#555555")
+    fig.text(0.5, 0.010,
+             "x = sigma(D)/||D||_F; D = G + mu*M; 5-step NS map oscillates around 1 for x >~ 0.01",
+             ha="center", fontsize=8.5, color="#777777")
+    fig.suptitle("Write-back after direct INT3: near-linear vs normalized NS region",
+                 fontsize=15, y=0.98)
+    fig.subplots_adjust(left=0.08, right=0.98, top=0.86, bottom=0.21, wspace=0.25)
+    fig.savefig(OUT / "fig_ns_region_writeback.png", dpi=200)
+    plt.close(fig)
+    print("ns region", {k: round(v, 4) for k, v in means.items()},
+          "cos", {k: round(v, 4) for k, v in cos.items()},
+          "share", round(share_lin, 3), round(share_nor, 3),
+          "per_energy", round(per_energy, 1))
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig_sensitivity()
     fig_zeroing()
-    fig_writeback()
+    fig_ns_region()
     print("wrote 3 figures to", OUT)
 
 
