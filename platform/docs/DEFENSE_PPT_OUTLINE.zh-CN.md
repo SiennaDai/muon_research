@@ -82,7 +82,7 @@
 
 **页面目标**：说明哪些矩阵低秩、结构如何随训练变化，以及这些性质与 rank 配置的关系。
 
-**左：Top-k 奇异值能量占比**（Q/K/V/O，update 1024/4096/8192 × 6 层 × 2 seed 中位数）
+**左：Top-k 奇异值能量占比**（7 类，update 1024/4096/8192 × 6 层 × 2 seed 中位数）
 
 | 类型 | Top-2 | Top-4 | Top-8 |
 |---|---:|---:|---:|
@@ -90,8 +90,13 @@
 | K | 0.717 | 0.853 | 0.922 |
 | V | 0.625 | 0.696 | 0.782 |
 | O | 0.583 | 0.666 | 0.756 |
+| gate（w1） | 0.302 | 0.377 | 0.456 |
+| up（w2） | 0.265 | 0.351 | 0.448 |
+| down（c_proj） | 0.230 | 0.310 | 0.411 |
 
-读法：Q/K 的 top-2 能量 0.72，V/O 0.58–0.62；Q/K 更集中，V/O 更平。
+读法：Q/K 的 top-2 能量 0.72，V/O 0.58–0.62；MLP 只有 0.23–0.30，是全部类型里最平的。Q/K 更集中、V/O 次之，支持 Q/K rank 2、V/O 高 rank；MLP 的结构读数最低，MLP rank 2 的依据是 rel_U 前沿（第 10 页），不是低秩。
+
+图：`defense_package/figures/fig_topk_energy_heatmap.png`（7 类 × rank 2/4/8 热图）。
 
 **右：\(M_t\) stable rank 随 update**（7 类，层中位数后取 2 seed 均值）
 
@@ -113,11 +118,11 @@
 |---|---|---:|
 | Q/K | top-2 0.72，更集中 | rank 2 |
 | V/O | top-2 0.58–0.62，更平 | rank 8 |
-| MLP | 无 top-k 统计；rel_U 已低（第 10 页） | rank 2 |
+| MLP | top-2 0.23–0.30（最平）；rank 2 的 rel_U 已低（第 10 页） | rank 2 |
 
 **口播备注**：stable rank 不是 codec rank。V 的 stable rank 约 2.7，却用 rank 8；down 的 stable rank 4–7，却用 rank 2。stable rank 描述谱宽，codec rank 描述残余在码本下的可压缩性；具体档位由第 10 页的 rel_U 前沿决定。本页给结构先验。
 
-**数据来源**：`results/lowp_first_batch/kq_lowrank/kq_lowrank.csv`；`defense_package/data/stable_rank_by_update.csv`；`defense_package/figures/fig_m_rank_evolution.png`。
+**数据来源**：`platform/docs/data/topk_energy_by_type.csv`；`results/lowp_first_batch/kq_lowrank/kq_lowrank.csv`；`defense_package/data/stable_rank_by_update.csv`；`defense_package/figures/fig_topk_energy_heatmap.png`、`fig_m_rank_evolution.png`。
 
 ### 第 6 页：低精度误差的谱敏感性与跨谱耦合
 
