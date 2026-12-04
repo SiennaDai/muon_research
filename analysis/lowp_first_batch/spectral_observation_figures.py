@@ -178,14 +178,14 @@ def fig_writeback() -> None:
     ax.set_xticks(range(3))
     ax.set_xticklabels(labels, fontsize=11)
     ax.set_ylim(0, 285)
-    ax.set_ylabel("reduction in update relative L2 (×10$^{-3}$)\n"
+    ax.set_ylabel("reduction in post-NS update relative L2 (×10$^{-3}$)\n"
                   "(vs no write-back; higher is better)")
     ax.set_title("Write-back after direct INT3: zero-mapped vs non-zero", pad=14)
     ax.grid(axis="y", alpha=0.22)
     eff_zero = reductions[1] / (fracs[1] * 100)
     eff_non = reductions[2] / (fracs[2] * 100)
     fig.text(0.5, 0.075,
-             "absolute relL2: " + " / ".join(f"{v:.4f}" for v in means) +
+             "post-NS relL2 (U = NS(G+μM)): " + " / ".join(f"{v:.4f}" for v in means) +
              ";   update cosine: " + " / ".join(f"{c:.3f}" for c in cosines),
              ha="center", fontsize=8.8, color="#555555")
     fig.text(0.5, 0.045,
