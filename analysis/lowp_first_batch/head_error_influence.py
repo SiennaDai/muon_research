@@ -57,6 +57,12 @@ def metrics(u_hat: torch.Tensor, u_ref: torch.Tensor) -> dict:
 
 
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--definition", default="sensitivity",
+                    choices=("sensitivity", "nsregions"))
+    args = ap.parse_args()
+    definition = args.definition
     rows = []
     for seed in ("seed0", "seed1"):
         for update in UPDATES:
@@ -76,10 +82,22 @@ def main() -> None:
                 q = q3(m)
                 e = m - q
                 d = g + MU * m
-                ud, sd, vd = torch.linalg.svd(d, full_matrices=False)
-                x = sd / (d.norm() + 1e-30)
-                lin = x < X_SPLIT
-                nor = ~lin
+                if definition == "sensitivity":
+                    basis = m
+                    ud, sd, vd = torch.linalg.svd(basis, full_matrices=False)
+                    energy = sd ** 2
+                    cum = torch.cumsum(energy, 0) / energy.sum()
+                    k_head = int((cum < 0.90).sum()) + 1
+                    k_head = min(max(k_head, 2), sd.numel())
+                    nor = torch.zeros_like(sd, dtype=torch.bool)
+                    nor[:k_head] = True
+                    lin = ~nor
+                else:
+                    basis = d
+                    ud, sd, vd = torch.linalg.svd(basis, full_matrices=False)
+                    x = sd / (basis.norm() + 1e-30)
+                    lin = x < X_SPLIT
+                    nor = ~lin
 
                 def proj(mat, mask):
                     if not bool(mask.any()):
@@ -136,7 +154,7 @@ def main() -> None:
             del tensors
             print(seed, update, "done", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    with (OUT / "head_error.csv").open("w", newline="") as fh:
+    with (OUT / f"head_error_{definition}.csv").open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -157,7 +175,7 @@ def main() -> None:
           "tail", round(st.mean(float(x['e_tail_frac']) for x in groups['both']), 4),
           "cross", round(st.mean(float(x['e_cross_frac']) for x in groups['both']), 4),
           "outside", round(st.mean(float(x['e_out_frac']) for x in groups['both']), 4))
-    print("wrote", OUT / "head_error.csv")
+    print("wrote", OUT / f"head_error_{definition}.csv")
 
 
 if __name__ == "__main__":

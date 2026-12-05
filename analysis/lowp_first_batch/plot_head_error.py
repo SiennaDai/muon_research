@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 ROOT = Path("/mnt/d/muon_research")
-DATA = ROOT / "results" / "lowp_first_batch" / "head_error_influence" / "head_error.csv"
+DATA = ROOT / "results" / "lowp_first_batch" / "head_error_influence" / "head_error_sensitivity.csv"
 OUT = ROOT / "results" / "lowp_first_batch" / "figures" / "fig_head_error_influence.png"
 
 plt.rcParams.update({
@@ -38,7 +38,7 @@ def main() -> None:
     nor = st.mean(float(x["cos_U"]) for x in split)
     cross_out = st.mean(float(x["angle_deg"]) for x in split)
 
-    labels = ["head\n(nor–nor)", "tail\n(lin–lin)", "cross\n(lin↔nor)",
+    labels = ["head\n(90% energy)", "tail\n(rest)", "cross\n(head↔tail)",
               "outside", "both"]
     vals = [angle[v] for v in order]
     colors = ["#4c78a8", "#d62728", "#9467bd", "#8c8c8c", "#333333"]
@@ -64,6 +64,10 @@ def main() -> None:
         if share > 0.05:
             ax2.text(left + share / 2, 0, f"{v}\n{share*100:.1f}%",
                      ha="center", va="center", fontsize=10.5, color="white")
+        else:
+            ax2.annotate(f"{v} {share*100:.1f}%", (left + share / 2, 0.23),
+                         xytext=(0.10, 0.45), ha="left", fontsize=9.5,
+                         arrowprops=dict(arrowstyle="-", color="#555555", lw=0.8))
         left += share
     ax2.set_xlim(0, 1)
     ax2.set_ylim(-0.6, 0.6)
@@ -75,11 +79,12 @@ def main() -> None:
     fig.suptitle("Decomposing the quantization error: head, tail, cross, outside",
                  fontsize=15, y=0.98)
     fig.text(0.5, 0.06,
-             f"head-only output error: {nor*100:.2f}% normalized, {lin*100:.2f}% near-linear, "
-             f"{cross_out*100:.2f}% cross.  both = Q (relL2 0.995, 58.5°).",
+             f"head-only output error: {nor*100:.1f}% head block, {lin*100:.1f}% tail block, "
+             f"{cross_out*100:.1f}% cross.  both = Q (relL2 0.995, 58.5°).",
              ha="center", fontsize=9.0, color="#555555")
     fig.text(0.5, 0.025,
-             "E = M - Q3(M); blocks are projections on D's singular subspaces. "
+             "E = M - Q3(M); blocks are projections on M's singular subspaces "
+             "(head = smallest leading set explaining 90% of squared singular energy). "
              "The four individual effects are strongly non-additive.",
              ha="center", fontsize=9.0, color="#555555")
     fig.subplots_adjust(left=0.07, right=0.98, top=0.87, bottom=0.16, wspace=0.18)
