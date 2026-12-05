@@ -88,12 +88,24 @@ def main() -> None:
                     vv = vd[mask, :]
                     return uu @ (uu.T @ mat @ vv.T) @ vv
 
+                def proj_cross(mat, mu, mv):
+                    if not bool(mu.any()) or not bool(mv.any()):
+                        return torch.zeros_like(mat)
+                    uu = ud[:, mu]
+                    vv = vd[mv, :]
+                    return uu @ (uu.T @ mat @ vv.T) @ vv
+
                 e_head = proj(e, nor)
                 e_tail = proj(e, lin)
+                e_cross = proj_cross(e, lin, nor) + proj_cross(e, nor, lin)
+                e_out = e - e_head - e_tail - e_cross
                 e_head_frac = float((e_head ** 2).sum() / (e ** 2).sum())
                 e_tail_frac = float((e_tail ** 2).sum() / (e ** 2).sum())
+                e_cross_frac = float((e_cross ** 2).sum() / (e ** 2).sum())
+                e_out_frac = float((e_out ** 2).sum() / (e ** 2).sum())
                 variants = {"ref": m, "head": m - e_head,
-                            "tail": m - e_tail, "both": m - e}
+                            "tail": m - e_tail, "cross": m - e_cross,
+                            "outside": m - e_out, "both": m - e}
                 u_hats = {}
                 for variant, mh in variants.items():
                     u_hats[variant] = ns(g + MU * mh)
@@ -102,7 +114,9 @@ def main() -> None:
                                  "layer": int(name.split(".")[2]),
                                  "matrix": name, "variant": variant,
                                  "e_head_frac": e_head_frac,
-                                 "e_tail_frac": e_tail_frac, **met})
+                                 "e_tail_frac": e_tail_frac,
+                                 "e_cross_frac": e_cross_frac,
+                                 "e_out_frac": e_out_frac, **met})
                 # output error of the head-only variant, in D's singular basis
                 du = u_hats["head"] - u_ref
                 spec = ud.T @ du @ vd.T
@@ -116,6 +130,7 @@ def main() -> None:
                              "layer": int(name.split(".")[2]),
                              "matrix": name, "variant": "head_output_split",
                              "e_head_frac": 0.0, "e_tail_frac": 0.0,
+                             "e_cross_frac": 0.0, "e_out_frac": 0.0,
                              "rel_U": e_ll / tot, "cos_U": e_nn / tot,
                              "angle_deg": e_cross / tot})
             del tensors
@@ -129,7 +144,7 @@ def main() -> None:
     for row in rows:
         groups[row["variant"]].append(row)
     print(f"{'variant':18s} {'relL2':>8s} {'cos':>8s} {'angle':>8s}")
-    for v in ("ref", "head", "tail", "both"):
+    for v in ("ref", "head", "tail", "cross", "outside", "both"):
         items = groups[v]
         print(f"{v:18s} {st.mean(float(x['rel_U']) for x in items):8.4f} "
               f"{st.mean(float(x['cos_U']) for x in items):8.4f} "
@@ -139,7 +154,9 @@ def main() -> None:
           "nor-nor", round(st.mean(float(x['cos_U']) for x in split), 4),
           "cross", round(st.mean(float(x['angle_deg']) for x in split), 4))
     print("error energy: head", round(st.mean(float(x['e_head_frac']) for x in groups['both']), 4),
-          "tail", round(st.mean(float(x['e_tail_frac']) for x in groups['both']), 4))
+          "tail", round(st.mean(float(x['e_tail_frac']) for x in groups['both']), 4),
+          "cross", round(st.mean(float(x['e_cross_frac']) for x in groups['both']), 4),
+          "outside", round(st.mean(float(x['e_out_frac']) for x in groups['both']), 4))
     print("wrote", OUT / "head_error.csv")
 
 
