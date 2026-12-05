@@ -52,7 +52,7 @@ def main() -> None:
     for part, name, color in zip(parts, names, pcolors):
         ax2.barh([0], [part], left=left, color=color, height=0.45)
         if part > 0.02:
-            ax2.text(left + part / 2, 0, f"{name}\n{part*100:.1f}%",
+            ax2.text(left + part / 2, 0, f"{name}\n{part*100:.2f}%",
                      ha="center", va="center", fontsize=11,
                      color="white" if color != "#bbbbbb" else "#333333")
         left += part
@@ -61,7 +61,7 @@ def main() -> None:
     ax2.set_yticks([])
     ax2.set_xlabel("share of head-only output error energy")
     ax2.set_title("Head error stays in the normalized subspace", fontsize=13)
-    ax2.text(0.5, -0.42, f"near-linear {lin*100:.1f}% · cross {cross*100:.1f}%",
+    ax2.text(0.5, -0.42, f"near-linear {lin*100:.2f}% · cross {cross*100:.2f}%",
              ha="center", fontsize=10, color="#555555")
     ax2.grid(axis="x", alpha=0.2)
 
