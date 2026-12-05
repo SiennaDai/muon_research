@@ -69,7 +69,8 @@ def main() -> None:
                  fontsize=15, y=0.98)
     fig.text(0.5, 0.02,
              "E = M - Q3(M), split by D's NS regions; head = normalized, tail = near-linear. "
-             "Error-energy shares: head 34.1%, tail 9.0%; the rest lies outside the D subspaces.",
+             "Shares are the same-region diagonal blocks (head 34.1%, tail 9.0%); "
+             "the remaining energy is cross-region blocks (and outside-D components).",
              ha="center", fontsize=9.0, color="#555555")
     fig.subplots_adjust(left=0.08, right=0.98, top=0.86, bottom=0.14, wspace=0.22)
     fig.savefig(OUT, dpi=200)
