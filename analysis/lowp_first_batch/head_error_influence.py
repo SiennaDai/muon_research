@@ -92,8 +92,8 @@ def main() -> None:
                 e_tail = proj(e, lin)
                 e_head_frac = float((e_head ** 2).sum() / (e ** 2).sum())
                 e_tail_frac = float((e_tail ** 2).sum() / (e ** 2).sum())
-                variants = {"ref": m, "head": m + e_head,
-                            "tail": m + e_tail, "both": m + e}
+                variants = {"ref": m, "head": m - e_head,
+                            "tail": m - e_tail, "both": m - e}
                 u_hats = {}
                 for variant, mh in variants.items():
                     u_hats[variant] = ns(g + MU * mh)
